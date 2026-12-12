@@ -11,6 +11,7 @@ import reports_routes from "./routes/reports.js";
 import mentor_request_routes from "./routes/mentor_request_routes.js";
 import diagnostics_routes from "./routes/diagnostics.js";
 import coordinator_routes from "./routes/coordinator_routes.js";
+import errorHandler from "./middleware/errorHandler.js";
 
 const app = express();
 const PORT = 5050;
@@ -22,13 +23,14 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use("/uploads", express.static("uploads"));
+// Uploaded reports are served by GET /api/reports/:id/file, which checks access
 
 // Diagnostic endpoint to check database connection
 app.get("/api/health", (req, res) => {
   db.query("SELECT 1 as test", (err, result) => {
     if (err) {
-      return res.status(500).json({ status: "error", message: "Database connection failed", error: err.message });
+      console.error("Health check failed:", err);
+      return res.status(500).json({ status: "error", message: "Database connection failed" });
     }
     res.json({ status: "ok", message: "Database connected", test: result[0] });
   });
@@ -47,6 +49,7 @@ app.use("/api/diagnostics", diagnostics_routes);
 app.use("/api/coordinator", coordinator_routes);
 // Default 404 route
 app.use((req, res) => res.status(404).json({ error: "Not found" }));
+app.use(errorHandler);
 
 // Server start
 app.listen(PORT, () => {

@@ -12,7 +12,7 @@ router.get("/students", authenticateToken, authorizeRole(["coordinator"]), (req,
   db.query(query, (err, results) => {
     if (err) {
       console.error("Error fetching students:", err);
-      return res.status(500).json({ error: "Database query failed", details: err.message });
+      return res.status(500).json({ error: "Database query failed" });
     }
     res.json(results);
   });
@@ -25,7 +25,7 @@ router.get("/mentors", authenticateToken, authorizeRole(["coordinator"]), (req, 
   db.query(query, (err, results) => {
     if (err) {
       console.error("Error fetching mentors:", err);
-      return res.status(500).json({ error: "Database query failed", details: err.message });
+      return res.status(500).json({ error: "Database query failed" });
     }
     res.json(results);
   });
@@ -57,7 +57,7 @@ router.get("/projects", authenticateToken, authorizeRole(["coordinator"]), (req,
   db.query(query, (err, results) => {
     if (err) {
       console.error("Error fetching projects:", err);
-      return res.status(500).json({ error: "Database query failed", details: err.message });
+      return res.status(500).json({ error: "Database query failed" });
     }
     res.json(results);
   });

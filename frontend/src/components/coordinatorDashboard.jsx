@@ -11,20 +11,25 @@ export default function CoordinatorDashboard() {
   const [students, setStudents] = useState([]);
   const [mentors, setMentors] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-
   useEffect(() => {
-    if (!token) navigate("/login");
+    if (!token) {
+      navigate("/login");
+      return;
+    }
     fetchAll();
   }, [token, navigate]);
 
   const fetchAll = async () => {
     try {
       setLoading(true);
-      const s = await Promise.all("/coordinator/students");
-      const m = await Promise.all("/coordinator/mentors");
-      const p = await Promise.all("/coordinator/projects");
+      const [s, m, p] = await Promise.all([
+        api.get("/coordinator/students"),
+        api.get("/coordinator/mentors"),
+        api.get("/coordinator/projects")
+      ]);
       setStudents(s.data);
       setMentors(m.data);
       setProjects(p.data);
@@ -41,8 +46,10 @@ export default function CoordinatorDashboard() {
     navigate("/login");
   };
 
+  if (loading) return <div className="loading">Loading...</div>;
+
   return (
-    <div className="coord-dashboard">
+    <div className="coordinator-dashboard">
 
       {/* Header */}
       <div className="dashboard-header">
@@ -51,7 +58,7 @@ export default function CoordinatorDashboard() {
       </div>
 
       {/* Tabs */}
-      <div className="coord-tabs">
+      <div className="tabs">
         <button className={activeTab === "overview" ? "active" : ""} onClick={() => setActiveTab("overview")}>
           Overview
         </button>
@@ -66,22 +73,23 @@ export default function CoordinatorDashboard() {
         </button>
       </div>
 
+      <div className="main-content">
       {error && <p className="error-banner">{error}</p>}
 
       {/* Overview */}
       {activeTab === "overview" && (
-        <div className="overview">
-          <div className="overview-card">
+        <div className="stats">
+          <div className="stat-card">
             <h3>Total Students</h3>
             <p>{students.length}</p>
           </div>
 
-          <div className="overview-card">
+          <div className="stat-card">
             <h3>Total Mentors</h3>
             <p>{mentors.length}</p>
           </div>
 
-          <div className="overview-card">
+          <div className="stat-card">
             <h3>Total Projects</h3>
             <p>{projects.length}</p>
           </div>
@@ -90,10 +98,10 @@ export default function CoordinatorDashboard() {
 
       {/* Students */}
       {activeTab === "students" && (
-        <div className="grid">
+        <div className="user-cards">
           {students.map((st) => (
-            <div className="item-card" key={st.sno}>
-              <h4>{st.studentname}</h4>
+            <div className="user-card" key={st.sno}>
+              <h3>{st.studentname}</h3>
               <p><strong>Email:</strong> {st.Email}</p>
               <p><strong>Semester:</strong> {st.semester}</p>
               <p><strong>Section:</strong> {st.section}</p>
@@ -104,10 +112,10 @@ export default function CoordinatorDashboard() {
 
       {/* Mentors */}
       {activeTab === "mentors" && (
-        <div className="grid">
+        <div className="user-cards">
           {mentors.map((m) => (
-            <div className="item-card" key={m.sno}>
-              <h4>{m.facultyname}</h4>
+            <div className="user-card" key={m.sno}>
+              <h3>{m.facultyname}</h3>
               <p><strong>Email:</strong> {m.Email}</p>
               <p><strong>Specialization:</strong> {m.specialization}</p>
             </div>
@@ -117,10 +125,10 @@ export default function CoordinatorDashboard() {
 
       {/* Projects */}
       {activeTab === "projects" && (
-        <div className="grid">
+        <div className="user-cards">
           {projects.map((p) => (
-            <div className="item-card" key={p.id}>
-              <h4>{p.title}</h4>
+            <div className="user-card" key={p.id}>
+              <h3>{p.title}</h3>
               <p><strong>Student:</strong> {p.studentname}</p>
               <p><strong>Mentor:</strong> {p.facultyname}</p>
               <p><strong>Status:</strong> {p.status}</p>
@@ -128,6 +136,7 @@ export default function CoordinatorDashboard() {
           ))}
         </div>
       )}
+      </div>
 
     </div>
   );
