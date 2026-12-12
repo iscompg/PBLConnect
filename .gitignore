@@ -6,3 +6,6 @@ frontend/.cache/
 .env
 # Contains passwords
 PROJECT.md
+
+# Reports uploaded by students
+backend/uploads/
