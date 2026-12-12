@@ -2,32 +2,50 @@ import mysql from "mysql2";
 import dotenv from "dotenv";
 dotenv.config();
 
-const db = mysql.createConnection({
+// A pool replaces dropped connections by itself and gives every transaction
+// its own connection, so concurrent requests cannot end up in the same one.
+const db = mysql.createPool({
   host: process.env.DB_HOST || "localhost",
   user: process.env.DB_USER || "root",
   password: process.env.DB_PASS || "",
   database: process.env.DB_NAME || "mentor_scheduling",
-  port: process.env.DB_PORT || 3306
+  port: process.env.DB_PORT || 3306,
+  connectionLimit: 10,
+  // Return DATE columns as 'YYYY-MM-DD' so they don't shift a day in UTC JSON
+  dateStrings: ["DATE"],
+  // Treat objects sent in a request body as text, never as SQL fragments
+  stringifyObjects: true,
 });
 
-db.connect(err => {
+db.query("SELECT 1", (err) => {
   if (err) {
-    console.error("❌ MySQL connection failed:", err);
+    console.error("❌ MySQL connection failed:", err.message);
     console.error("Please check your database configuration in .env file");
   } else {
     console.log("✅ Connected to MySQL database");
   }
 });
 
-// Handle connection errors
-db.on('error', (err) => {
-  console.error('Database error:', err);
-  if (err.code === 'PROTOCOL_CONNECTION_LOST') {
-    console.log('Attempting to reconnect to database...');
-    db.connect();
-  } else {
+// Promise version of db.query; resolves to the rows (or the result object)
+export const query = async (sql, params) => {
+  const [result] = await db.promise().query(sql, params);
+  return result;
+};
+
+// Runs work(query) in a transaction: commits if it resolves, rolls back if it throws
+export const withTransaction = async (work) => {
+  const conn = await db.promise().getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await work(async (sql, params) => (await conn.query(sql, params))[0]);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback().catch(() => {});
     throw err;
+  } finally {
+    conn.release();
   }
-});
+};
 
 export default db;

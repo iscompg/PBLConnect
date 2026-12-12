@@ -10,12 +10,10 @@ router.get("/user-check", authenticateToken, (req, res) => {
   const userEmail = req.user.email;
   const userRole = req.user.role;
 
-  console.log("Diagnostic check for user:", { userId, userEmail, userRole });
-
   // Check if user exists in users table
-  db.query("SELECT * FROM users WHERE id = ?", [userId], (err, userResult) => {
+  db.query("SELECT id, user_name, email, role, is_activated FROM users WHERE id = ?", [userId], (err, userResult) => {
     if (err) {
-      return res.status(500).json({ error: "Database error", details: err.message });
+      return res.status(500).json({ error: "Database error" });
     }
 
     if (userResult.length === 0) {
@@ -34,7 +32,7 @@ router.get("/user-check", authenticateToken, (req, res) => {
     if (userRole === "mentor") {
       db.query("SELECT * FROM aiml_mentors WHERE Email = ? OR LOWER(Email) = LOWER(?)", [userEmail, userEmail], (err, mentorResult) => {
         if (err) {
-          return res.status(500).json({ error: "Database error", details: err.message });
+          return res.status(500).json({ error: "Database error" });
         }
         return res.json({
           status: "ok",
@@ -46,7 +44,7 @@ router.get("/user-check", authenticateToken, (req, res) => {
     } else if (userRole === "student") {
       db.query("SELECT * FROM aiml_students WHERE Email = ? OR LOWER(Email) = LOWER(?)", [userEmail, userEmail], (err, studentResult) => {
         if (err) {
-          return res.status(500).json({ error: "Database error", details: err.message });
+          return res.status(500).json({ error: "Database error" });
         }
         return res.json({
           status: "ok",

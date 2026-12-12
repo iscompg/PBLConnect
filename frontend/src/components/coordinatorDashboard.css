@@ -24,7 +24,9 @@
 }
 
 /* Header styles */
-.dashboard-header {
+.coordinator-dashboard .dashboard-header {
+    flex-direction: row;
+    margin-bottom: 0;
     height: var(--header-height);
     background-color: #000000;
     color: #ffffff;
@@ -35,7 +37,8 @@
     box-shadow: var(--shadow);
 }
 
-.dashboard-header h1 {
+.coordinator-dashboard .dashboard-header h1 {
+    color: #ffffff;
     margin: 0;
     font-size: 1.5rem;
 }

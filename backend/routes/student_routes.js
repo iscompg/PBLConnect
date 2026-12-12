@@ -30,4 +30,15 @@ router.get("/mentors", authenticateToken, authorizeRole(["student"]), (req, res)
   });
 });
 
+// List all students (coordinator only)
+router.get("/", authenticateToken, authorizeRole(["coordinator"]), (req, res) => {
+  db.query("SELECT * FROM aiml_students ORDER BY studentname", (err, results) => {
+    if (err) {
+      console.error("DB Error:", err);
+      return res.status(500).json({ error: "Database query failed" });
+    }
+    res.json(results);
+  });
+});
+
 export default router;
