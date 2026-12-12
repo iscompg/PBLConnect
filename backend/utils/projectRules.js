@@ -1,19 +1,15 @@
 import { HttpError } from "./helpers.js";
+import { groupIds, openProjectOf } from "./groups.js";
 import { MAX_PROJECTS } from "./limits.js";
 
-// A student has one project per semester. A rejected one can be replaced, and
+// A student has one project per semester, their own or a classmate's. A rejected one can be replaced, and
 // starting a new semester closes the old ones (see semester.js).
 export const requireNoCurrentProject = async (tx, studentId) => {
   // Locks the student, so submitting twice at once cannot create two
   await tx("SELECT id FROM users WHERE id = ? FOR UPDATE", [studentId]);
-  const [project] = await tx(
-    `SELECT p.title FROM projects p
-     JOIN users u ON u.id = p.mentor_id AND u.role = 'mentor'
-     WHERE p.student_id = ? AND p.status IN ('pending', 'active') LIMIT 1`,
-    [studentId]
-  );
+  const project = await openProjectOf(tx, studentId);
   if (project) {
-    throw new HttpError(409, `You already submitted a project this semester: ${project.title}`);
+    throw new HttpError(409, `You already have a project this semester: ${project.title}`);
   }
 };
 
@@ -34,6 +30,15 @@ export const enforceActiveProjectRules = async (tx, projectId) => {
     [student_id, mentor_id]
   );
   if (other) throw new HttpError(409, "This student already has a mentor");
+
+  // Matters when the coordinator opens an old project again
+  const group = await groupIds(tx, { id: projectId, student_id });
+  const [elsewhere] = await tx(
+    `SELECT q.id FROM projects q LEFT JOIN project_members g ON g.project_id = q.id AND g.status = 'accepted'
+     WHERE q.id <> ? AND q.status = 'active' AND (g.student_id IN (?) OR (q.student_id IN (?) AND q.student_id <> ?)) LIMIT 1`,
+    [projectId, group, group, student_id]
+  );
+  if (elsewhere) throw new HttpError(409, "A student in this group already has another project");
 
   const [{ total }] = await tx(
     "SELECT COUNT(*) AS total FROM projects WHERE mentor_id = ? AND status = 'active'",

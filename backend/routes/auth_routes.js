@@ -6,6 +6,7 @@ import { SECRET } from "../middleware/auth.js";
 import { asyncHandler, HttpError } from "../utils/helpers.js";
 import { sendMail } from "../utils/mailer.js";
 import { passwordProblem } from "../utils/password.js";
+import { ARCHIVED } from "../utils/semester.js";
 
 const router = express.Router();
 
@@ -57,6 +58,13 @@ router.post("/login", asyncHandler(async (req, res) => {
 
   const match = await bcrypt.compare(password, user.password);
   if (!match) throw new HttpError(401, "Invalid credentials");
+
+  if (user.role === "student") {
+    const [student] = await query("SELECT semester FROM aiml_students WHERE Email = ?", [user.email]);
+    if (student?.semester === ARCHIVED) {
+      throw new HttpError(403, "You have completed PBL and your records are archived. Contact the coordinator if you need them.");
+    }
+  }
 
   const token = jwt.sign(
     { id: user.id, role: user.role, email: user.email },

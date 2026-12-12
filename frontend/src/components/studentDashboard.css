@@ -242,6 +242,29 @@
   transform: none;
 }
 
+.report-progress,
+.report-rule {
+  margin: 0;
+}
+
+.report-rule {
+  color: #666;
+  font-size: 0.88rem;
+}
+
+.report-actions button {
+  margin: 2px;
+}
+
+.group-list {
+  padding-left: 20px;
+  line-height: 2.2;
+}
+
+.student-dashboard .invitation {
+  margin-bottom: 20px;
+}
+
 .upload-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;

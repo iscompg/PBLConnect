@@ -7,12 +7,13 @@ import {
 } from '../utils/helpers.js';
 import { MAX_PROJECTS } from '../utils/limits.js';
 import { joinStudent, joinMentor, STUDENT_DETAILS, MENTOR_DETAILS } from '../utils/people.js';
+import { GROUP_MEMBERS, groupIds, IN_GROUP } from '../utils/groups.js';
 import { requireNoCurrentProject, enforceActiveProjectRules } from '../utils/projectRules.js';
 
 const router = express.Router();
 
 const STATUSES = ['pending', 'active', 'completed', 'rejected'];
-const SELECT_PROJECTS = `SELECT p.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}
+const SELECT_PROJECTS = `SELECT p.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}, ${GROUP_MEMBERS}
   FROM projects p ${joinStudent("p.student_id")} ${joinMentor("p.mentor_id")}`;
 const DETAILS = ['title', 'description', 'domain', 'objectives', 'timeline', 'resources'];
 
@@ -27,13 +28,13 @@ router.get('/mentor/:mentorId', authenticateToken, asyncHandler(async (req, res)
   res.json(await query(`${SELECT_PROJECTS} WHERE p.mentor_id = ? ORDER BY p.created_at DESC`, [mentorUserId]));
 }));
 
-// Get projects by student (a mentor only sees the ones sent to them)
+// Get projects by student, including those they joined (a mentor only sees the ones sent to them)
 router.get('/student/:studentId', authenticateToken, asyncHandler(async (req, res) => {
   const studentId = requireStudentAccess(req);
   const isMentor = req.user.role === 'mentor';
   res.json(await query(
-    `${SELECT_PROJECTS} WHERE p.student_id = ? ${isMentor ? "AND p.mentor_id = ?" : ""} ORDER BY p.created_at DESC`,
-    isMentor ? [studentId, req.user.id] : [studentId]
+    `${SELECT_PROJECTS} WHERE ${IN_GROUP} ${isMentor ? "AND p.mentor_id = ?" : ""} ORDER BY p.created_at DESC`,
+    isMentor ? [studentId, studentId, req.user.id] : [studentId, studentId]
   ));
 }));
 
@@ -63,7 +64,7 @@ router.post('/', authenticateToken, authorizeRole(['student']), asyncHandler(asy
   res.status(201).json({ id: result.insertId, message: "Project created successfully" });
 }));
 
-// Add something to a submitted project. It is appended to the description with
+// Anyone in the group can add something to a submitted project. It is appended to the description with
 // the date, so the mentor sees the original proposal and every addition.
 router.post('/:id/updates', authenticateToken, authorizeRole(['student']), asyncHandler(async (req, res) => {
   const text = typeof req.body.text === 'string' ? req.body.text.trim() : "";
@@ -72,9 +73,9 @@ router.post('/:id/updates', authenticateToken, authorizeRole(['student']), async
 
   const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const result = await query(
-    `UPDATE projects SET description = CONCAT_WS('\n\n', NULLIF(description, ''), ?), updated_at = NOW()
-     WHERE id = ? AND student_id = ? AND status IN ('pending', 'active')`,
-    [`Added on ${date}:\n${text}`, req.params.id, req.user.id]
+    `UPDATE projects p SET p.description = CONCAT_WS('\n\n', NULLIF(p.description, ''), ?), p.updated_at = NOW()
+     WHERE p.id = ? AND ${IN_GROUP} AND p.status IN ('pending', 'active')`,
+    [`Added on ${date}:\n${text}`, req.params.id, req.user.id, req.user.id]
   );
   if (result.affectedRows === 0) throw new HttpError(404, "Project not found or already closed");
   res.status(201).json({ message: "Sent to your mentor" });
@@ -110,6 +111,7 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
   const owner = { mentor: "AND mentor_id = ?", student: "AND student_id = ? AND status = 'pending'", coordinator: "" }[role];
 
   await withTransaction(async (tx) => {
+    const [before] = await tx("SELECT student_id, mentor_id FROM projects WHERE id = ? FOR UPDATE", [id]);
     const result = await tx(
       `UPDATE projects SET ${sets.join(', ')}, updated_at = NOW() WHERE id = ? ${owner}`,
       owner ? [...params, id, userId] : [...params, id]
@@ -117,6 +119,15 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
     if (result.affectedRows === 0) throw new HttpError(404, "Project not found or access denied");
 
     await enforceActiveProjectRules(tx, id);
+
+    // The new mentor also takes over the reports the old one has not signed
+    if (role === 'coordinator' && mentor_id !== undefined) {
+      await tx(
+        `UPDATE reports SET mentor_id = (SELECT mentor_id FROM projects WHERE id = ?)
+         WHERE student_id IN (?) AND mentor_id = ? AND mentor_signed_at IS NULL`,
+        [id, await groupIds(tx, { id, student_id: before.student_id }), before.mentor_id]
+      );
+    }
 
     // The dashboard answers the project, not the mentor request that was sent
     // with it, so answer that request too. Older requests have no project_id.

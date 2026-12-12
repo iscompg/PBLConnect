@@ -5,6 +5,7 @@
 import bcrypt from "bcrypt";
 import { randomInt } from "crypto";
 import db, { query, withTransaction } from "../db.js";
+import { PBL_SEMESTERS } from "../utils/semester.js";
 
 const ACCOUNTS = [
   { email: "test.student1@example.com", name: "Test Student 1", role: "student", sno: 9001 },
@@ -17,9 +18,6 @@ const EMAILS = ACCOUNTS.map((a) => a.email);
 const create = async () => {
   const password = `Test@${randomInt(100000, 1000000)}`;
   const hashed = await bcrypt.hash(password, 10);
-  const [{ semester }] = await query(
-    "SELECT semester FROM aiml_students GROUP BY semester ORDER BY COUNT(*) DESC LIMIT 1"
-  );
 
   await withTransaction(async (tx) => {
     for (const { email, name, role, sno } of ACCOUNTS) {
@@ -34,7 +32,7 @@ const create = async () => {
       } else {
         await tx(
           "INSERT INTO aiml_students (sno, registerationno, studentname, semester, section, Email) VALUES (?, ?, ?, ?, 'TEST', ?)",
-          [sno, `TEST${sno}`, name, semester, email]
+          [sno, `TEST${sno}`, name, PBL_SEMESTERS[0], email]
         );
       }
     }

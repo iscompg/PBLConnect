@@ -1,5 +1,5 @@
 import express from "express";
-import { query } from "../db.js";
+import { query, withTransaction } from "../db.js";
 import { authenticateToken, authorizeRole } from "../middleware/auth.js";
 import { asyncHandler, HttpError } from "../utils/helpers.js";
 import { MAX_PROJECTS, MAX_SLOTS } from "../utils/limits.js";
@@ -21,17 +21,64 @@ router.get("/", authenticateToken, asyncHandler(async (req, res) => {
   res.json(await query(`SELECT ${PUBLIC_COLUMNS} FROM aiml_mentors`));
 }));
 
-// Update mentor specialty
-router.put("/specialty", authenticateToken, authorizeRole(["mentor"]), asyncHandler(async (req, res) => {
-  const { specialization } = req.body;
-  if (!specialization) throw new HttpError(400, "Specialization is required");
+// A mentor's specializations are stored in one column: "Machine Learning, Data Science"
+const MAX_SPECIALIZATIONS = 20;
+const splitList = (text) => String(text ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
+// Changes the signed-in mentor's own list and sends back the new text
+const changeSpecializations = (change) => asyncHandler(async (req, res) => {
+  const name = String(req.body.name ?? "").trim();
+  const specialization = await withTransaction(async (tx) => {
+    const [mentor] = await tx(
+      "SELECT m.Email, m.specialization FROM aiml_mentors m JOIN users u ON u.email = m.Email WHERE u.id = ? FOR UPDATE",
+      [req.user.id]
+    );
+    if (!mentor) throw new HttpError(404, "Mentor not found");
+    const text = change(splitList(mentor.specialization), name).join(", ") || null;
+    await tx("UPDATE aiml_mentors SET specialization = ? WHERE Email = ?", [text, mentor.Email]);
+    return text;
+  });
+  res.json({ specialization });
+});
+
+const isSame = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// Add a specialization, or several separated by commas
+router.post("/specializations", authenticateToken, authorizeRole(["mentor"]), changeSpecializations((list, name) => {
+  const added = splitList(name);
+  if (added.length === 0) throw new HttpError(400, "Enter a specialization");
+  for (const item of added) {
+    if (item.length > 60) throw new HttpError(400, "A specialization can have up to 60 characters");
+    if (list.some((s) => isSame(s, item))) throw new HttpError(409, `${item} is already in your list`);
+    list.push(item);
+  }
+  if (list.length > MAX_SPECIALIZATIONS) throw new HttpError(400, `You can add up to ${MAX_SPECIALIZATIONS} specializations`);
+  return list;
+}));
+
+// Remove one specialization
+router.delete("/specializations", authenticateToken, authorizeRole(["mentor"]), changeSpecializations((list, name) => {
+  const left = list.filter((s) => !isSame(s, name));
+  if (left.length === list.length) throw new HttpError(404, "This specialization is not in your list");
+  return left;
+}));
+
+// The day this mentor's students may hand in several progress reports at once (null: no such day)
+router.put("/report-day", authenticateToken, authorizeRole(["mentor"]), asyncHandler(async (req, res) => {
+  const date = req.body.date || null;
+  if (date !== null) {
+    const time = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : NaN;
+    // 2026-02-31 would be read as 3 March
+    if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date) throw new HttpError(400, "Choose a valid date");
+    const [{ past }] = await query("SELECT ? < CURDATE() AS past", [date]);
+    if (past) throw new HttpError(400, "Choose today or a later date");
+  }
   const result = await query(
-    "UPDATE aiml_mentors SET specialization = ? WHERE Email = ?",
-    [specialization, req.user.email]
+    "UPDATE aiml_mentors m JOIN users u ON u.email = m.Email SET m.report_day = ? WHERE u.id = ?",
+    [date, req.user.id]
   );
   if (result.affectedRows === 0) throw new HttpError(404, "Mentor not found");
-  res.json({ message: "Specialty updated successfully" });
+  res.json({ report_day: date });
 }));
 
 // Get mentor statistics (students count, slots remaining)
@@ -40,7 +87,9 @@ router.get("/stats", authenticateToken, authorizeRole(["mentor"]), asyncHandler(
 
   // Only this semester's students: older projects are 'completed'
   const [{ studentsCount, activeProjects }] = await query(
-    "SELECT COUNT(DISTINCT student_id) AS studentsCount, COUNT(*) AS activeProjects FROM projects WHERE mentor_id = ? AND status = 'active'",
+    `SELECT COUNT(DISTINCT p.student_id) + COUNT(g.student_id) AS studentsCount, COUNT(DISTINCT p.id) AS activeProjects
+     FROM projects p LEFT JOIN project_members g ON g.project_id = p.id AND g.status = 'accepted'
+     WHERE p.mentor_id = ? AND p.status = 'active'`,
     [mentorUserId]
   );
   await releaseFinishedSlots();

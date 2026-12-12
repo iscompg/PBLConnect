@@ -2,6 +2,9 @@ import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
 import openReport from "../utils/openReport";
+import signReport from "../utils/signReport";
+import { reportLabel, waitsForMentor } from "../utils/reports";
+import Signatures from "./signatures";
 import { divideTime, formatDate, formatTime, upcomingMeetings } from "../utils/meetings";
 import "./mentorDashboard.css";
 
@@ -16,6 +19,7 @@ export default function MentorDashboard() {
 
   // Overview tab state
   const [reports, setReports] = useState([]);
+  const [reportDay, setReportDay] = useState("");
   const [review, setReview] = useState(null); // { id, feedback } of the report being reviewed
   const [availabilityForm, setAvailabilityForm] = useState({
     day: "",
@@ -37,7 +41,7 @@ export default function MentorDashboard() {
   const upcoming = upcomingMeetings(meetings);
   const newSlots = divideTime(availabilityForm.start_time, availabilityForm.end_time, Number(availabilityForm.slot_minutes));
 
-  // Specialty tab state
+  // Specializations tab: the one being typed
   const [specialty, setSpecialty] = useState("");
 
   useEffect(() => {
@@ -55,7 +59,7 @@ export default function MentorDashboard() {
         headers: { Authorization: `Bearer ${token}` }
       });
       setMentor(res.data);
-      setSpecialty(res.data.specialization || "");
+      setReportDay(res.data.report_day || "");
 
       // Load reports
       const reportsRes = await api.get("/reports", {
@@ -156,6 +160,32 @@ export default function MentorDashboard() {
     }
   };
 
+  const saveReportDay = async (date) => {
+    try {
+      await api.put("/mentors/report-day", { date: date || null });
+      setMentor((current) => ({ ...current, report_day: date || null }));
+      setReportDay(date);
+      setSuccess(date ? "Your students can submit all their progress reports on that day" : "Date removed");
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      showError(err.response?.data?.error || "Could not save the date");
+    }
+  };
+
+  const handleSignReport = async (report) => {
+    try {
+      const message = await signReport(report);
+      if (!message) return;
+      setReview(null);
+      setSuccess(message);
+      loadData();
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not sign this report");
+      setTimeout(() => setError(""), 3000);
+    }
+  };
+
   const handleUpdateReport = async (reportId, status, feedback) => {
     try {
       await api.put(`/reports/${reportId}`, {
@@ -200,21 +230,25 @@ export default function MentorDashboard() {
     }
   };
 
-  const handleUpdateSpecialty = async (e) => {
-    e.preventDefault();
+  const specializations = (mentor?.specialization || "").split(",").map((s) => s.trim()).filter(Boolean);
+
+  const changeSpecialization = async (method, name) => {
     try {
-      await api.put("/mentors/specialty", {
-        specialization: specialty
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setSuccess("Specialty updated successfully!");
-      loadData();
+      const res = await api.request({ method, url: "/mentors/specializations", data: { name } });
+      setMentor((current) => ({ ...current, specialization: res.data.specialization }));
+      setSuccess(method === "post" ? `${name.trim()} added` : `${name} removed`);
       setTimeout(() => setSuccess(""), 3000);
+      return true;
     } catch (err) {
-      setError(err.response?.data?.error || "Failed to update specialty");
+      setError(err.response?.data?.error || "Could not change your specializations");
       setTimeout(() => setError(""), 3000);
+      return false;
     }
+  };
+
+  const addSpecialization = async (e) => {
+    e.preventDefault();
+    if (await changeSpecialization("post", specialty)) setSpecialty("");
   };
 
   if (loading) return <div className="mentor-dashboard"><p>Loading...</p></div>;
@@ -261,7 +295,7 @@ export default function MentorDashboard() {
           className={activeTab === "specialty" ? "active" : ""}
           onClick={() => setActiveTab("specialty")}
         >
-          Specialty
+          Specializations
         </button>
       </div>
 
@@ -326,6 +360,25 @@ export default function MentorDashboard() {
 
             <div className="info-card">
               <h3>Reports</h3>
+              <form
+                className="report-day"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveReportDay(reportDay);
+                }}
+              >
+                <label>
+                  Day for submitting all progress reports together:{" "}
+                  <input type="date" value={reportDay} onChange={(e) => setReportDay(e.target.value)} required />
+                </label>{" "}
+                <button type="submit" className="review-btn" disabled={!reportDay || reportDay === mentor.report_day}>Save</button>{" "}
+                {mentor.report_day && (
+                  <button type="button" className="review-btn" onClick={() => saveReportDay("")}>Remove</button>
+                )}
+                <p className="feedback-text">
+                  On other days, students have to wait a week between two weekly progress reports.
+                </p>
+              </form>
               {reports.length === 0 ? (
                 <p className="empty">No reports submitted yet</p>
               ) : (
@@ -334,9 +387,11 @@ export default function MentorDashboard() {
                     <tr>
                       <th>Title</th>
                       <th>Student</th>
-                      <th>Type</th>
+                      <th>Semester</th>
+                      <th>Report</th>
                       <th>Status</th>
                       <th>Submitted</th>
+                      <th>Signatures</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -345,28 +400,39 @@ export default function MentorDashboard() {
                       <React.Fragment key={report.id}>
                       <tr>
                         <td>{report.title}</td>
-                        <td>{report.student_name}</td>
-                        <td>{report.type}</td>
+                        <td>{(report.student_signatures || []).map((s) => s.name).join(", ") || report.student_name}</td>
+                        <td>{report.semester || "-"}</td>
+                        <td>{reportLabel(report)}</td>
                         <td>
                           {report.status}
                           {report.feedback && <div className="feedback-text">{report.feedback}</div>}
                         </td>
                         <td>{new Date(report.submitted_at).toLocaleDateString()}</td>
+                        <td><Signatures report={report} /></td>
                         <td>
                           <button onClick={() => handleOpenReport(report)} className="review-btn">
                             View
                           </button>{" "}
-                          <button
-                            onClick={() => setReview({ id: report.id, feedback: report.feedback || "" })}
-                            className="review-btn"
-                          >
-                            {report.status === "reviewed" ? "Edit Review" : "Review"}
-                          </button>
+                          {!report.mentor_signed_at && (
+                            <>
+                              {!report.hod_signed_at && (
+                                <button
+                                  onClick={() => setReview({ id: report.id, feedback: report.feedback || "" })}
+                                  className="review-btn"
+                                >
+                                  {report.status === "reviewed" ? "Edit Review" : "Review"}
+                                </button>
+                              )}{" "}
+                              {waitsForMentor(report) && (
+                                <button onClick={() => handleSignReport(report)} className="review-btn">Sign</button>
+                              )}
+                            </>
+                          )}
                         </td>
                       </tr>
                       {review?.id === report.id && (
                         <tr>
-                          <td colSpan="6">
+                          <td colSpan="8">
                             <form onSubmit={submitReview} className="review-form">
                               <textarea
                                 value={review.feedback}
@@ -525,6 +591,12 @@ export default function MentorDashboard() {
                       {project.student_registrationno && ` (${project.student_registrationno})`}
                     </p>
                     <p><strong>Email:</strong> {project.student_email}</p>
+                    {(project.members || []).length > 0 && (
+                      <p>
+                        <strong>Group:</strong>{" "}
+                        {project.members.map((m) => `${m.name}${m.status === "invited" ? " (invited)" : ""}`).join(", ")}
+                      </p>
+                    )}
                     {project.student_semester && (
                       <p><strong>Semester / Section:</strong> {project.student_semester} / {project.student_section || "-"}</p>
                     )}
@@ -559,21 +631,35 @@ export default function MentorDashboard() {
 
         {activeTab === "specialty" && (
           <div className="specialty-section">
-            <h2>Update Specialization</h2>
+            <h2>My Specializations</h2>
             <div className="info-card">
-              <p><strong>Current Specialization:</strong> {mentor.specialization || "Not set"}</p>
-              <form onSubmit={handleUpdateSpecialty} className="specialty-form">
+              {specializations.length === 0 ? (
+                <p className="empty">You have not added any yet</p>
+              ) : (
+                <ul className="specialization-list">
+                  {specializations.map((name) => (
+                    <li key={name}>
+                      {name}
+                      <button onClick={() => changeSpecialization("delete", name)} aria-label={`Remove ${name}`} title="Remove">
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form onSubmit={addSpecialization} className="specialty-form">
                 <label>
-                  New Specialization:
+                  Add a specialization:
                   <input
                     type="text"
                     value={specialty}
                     onChange={(e) => setSpecialty(e.target.value)}
-                    placeholder="Enter your specialization"
+                    placeholder="For example: Machine Learning"
+                    maxLength="60"
                     required
                   />
                 </label>
-                <button type="submit" className="update-btn">Update Specialization</button>
+                <button type="submit" className="update-btn" disabled={!specialty.trim()}>Add</button>
               </form>
             </div>
           </div>

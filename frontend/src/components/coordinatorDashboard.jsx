@@ -2,19 +2,30 @@ import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import "./coordinatorDashboard.css";
 import { useNavigate } from "react-router-dom";
+import CoordinatorPeople from "./coordinatorPeople";
+import CoordinatorProjects from "./coordinatorProjects";
+import CoordinatorReports from "./coordinatorReports";
+import CoordinatorSemester from "./coordinatorSemester";
+import CoordinatorBatches from "./coordinatorBatches";
+import { waitsForHod } from "../utils/reports";
+import { ARCHIVED, PBL_SEMESTERS, semesterLabel } from "../utils/semesters";
+
+const TABS = ["overview", "students", "mentors", "projects", "reports", "semester"];
 
 export default function CoordinatorDashboard() {
   const navigate = useNavigate();
   const token = localStorage.getItem("token");
 
   const [activeTab, setActiveTab] = useState("overview");
+  const [semesterFilter, setSemesterFilter] = useState("");
   const [students, setStudents] = useState([]);
   const [mentors, setMentors] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [reportView, setReportView] = useState("");
   const [semesters, setSemesters] = useState([]);
-  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [notice, setNotice] = useState(null); // { type: "success" | "error", text }
 
   useEffect(() => {
     if (!token) {
@@ -26,42 +37,38 @@ export default function CoordinatorDashboard() {
 
   const fetchAll = async () => {
     try {
-      setLoading(true);
-      const [s, m, p, sem] = await Promise.all([
+      const [s, m, p, r, sem] = await Promise.all([
         api.get("/coordinator/students"),
         api.get("/coordinator/mentors"),
         api.get("/coordinator/projects"),
+        api.get("/reports"),
         api.get("/coordinator/semester")
       ]);
       setStudents(s.data);
       setMentors(m.data);
       setProjects(p.data);
+      setReports(r.data);
       setSemesters(sem.data);
     } catch (err) {
       console.error("Error fetching data:", err);
-      setError(err.response?.data?.error || "Failed to load coordinator data");
+      setNotice({ type: "error", text: err.response?.data?.error || "Failed to load coordinator data" });
     } finally {
       setLoading(false);
     }
   };
 
-  const openProjects = projects.filter((p) => p.status === "active" || p.status === "pending").length;
+  // After a change: show the result and load the new data
+  const handleChanged = (text) => {
+    setNotice({ type: "success", text });
+    fetchAll();
+  };
+  const handleError = (text) => setNotice({ type: "error", text });
 
-  const startNewSemester = async () => {
-    const answer = window.prompt(
-      `This moves every student up one semester and closes ${openProjects} current project(s). ` +
-      "It cannot be undone.\n\nType NEW SEMESTER to continue:"
-    );
-    if (answer?.trim().toUpperCase() !== "NEW SEMESTER") return;
-    setError("");
-    setSuccess("");
-    try {
-      const res = await api.post("/coordinator/semester/advance", { current: semesters });
-      setSuccess(`New semester started. ${res.data.promoted} students moved up, ${res.data.completed} projects completed.`);
-      fetchAll();
-    } catch (err) {
-      setError(err.response?.data?.error || "Could not start the new semester");
-    }
+  const openTab = (tab, { semester = "", view = "" } = {}) => {
+    setSemesterFilter(semester);
+    setReportView(view);
+    setActiveTab(tab);
+    setNotice(null);
   };
 
   const logout = () => {
@@ -69,121 +76,118 @@ export default function CoordinatorDashboard() {
     navigate("/login");
   };
 
-  if (loading) return <div className="loading">Loading...</div>;
+  if (loading) return <div className="coordinator-dashboard"><p className="coord-empty">Loading...</p></div>;
+
+  const currentStudents = students.filter((s) => s.semester !== ARCHIVED);
+  const countIn = (semester) => students.filter((s) => s.semester === semester).length;
+  const withMentor = currentStudents.filter((s) => s.mentor_name).length;
+  const largest = Math.max(1, ...PBL_SEMESTERS.map(countIn));
+  const withStatus = (status) => projects.filter((p) => p.status === status).length;
 
   return (
     <div className="coordinator-dashboard">
+      <header className="coord-header">
+        <div>
+          <h1>Coordinator Dashboard</h1>
+          <p>Project Based Learning, semesters III to VI</p>
+        </div>
+        <button onClick={logout} className="coord-btn">Logout</button>
+      </header>
 
-      {/* Header */}
-      <div className="dashboard-header">
-        <h1>Coordinator Dashboard</h1>
-        <button onClick={logout} className="logout-btn">Logout</button>
-      </div>
+      <nav className="coord-tabs">
+        {TABS.map((tab) => (
+          <button key={tab} className={activeTab === tab ? "active" : ""} onClick={() => openTab(tab)}>
+            {tab[0].toUpperCase() + tab.slice(1)}
+          </button>
+        ))}
+      </nav>
 
-      {/* Tabs */}
-      <div className="tabs">
-        <button className={activeTab === "overview" ? "active" : ""} onClick={() => setActiveTab("overview")}>
-          Overview
-        </button>
-        <button className={activeTab === "students" ? "active" : ""} onClick={() => setActiveTab("students")}>
-          Students
-        </button>
-        <button className={activeTab === "mentors" ? "active" : ""} onClick={() => setActiveTab("mentors")}>
-          Mentors
-        </button>
-        <button className={activeTab === "projects" ? "active" : ""} onClick={() => setActiveTab("projects")}>
-          Projects
-        </button>
-        <button className={activeTab === "semester" ? "active" : ""} onClick={() => setActiveTab("semester")}>
-          Semester
-        </button>
-      </div>
-
-      <div className="main-content">
-      {error && <p className="error-banner">{error}</p>}
-      {success && <p className="success-banner">{success}</p>}
-
-      {/* Overview */}
-      {activeTab === "overview" && (
-        <div className="stats">
-          <div className="stat-card">
-            <h3>Total Students</h3>
-            <p>{students.length}</p>
+      <main className="coord-content">
+        {notice && (
+          <div className={`coord-notice ${notice.type}`} role="status">
+            <span>{notice.text}</span>
+            <button onClick={() => setNotice(null)} aria-label="Close message">×</button>
           </div>
+        )}
 
-          <div className="stat-card">
-            <h3>Total Mentors</h3>
-            <p>{mentors.length}</p>
-          </div>
-
-          <div className="stat-card">
-            <h3>Total Projects</h3>
-            <p>{projects.length}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Students */}
-      {activeTab === "students" && (
-        <div className="user-cards">
-          {students.map((st) => (
-            <div className="user-card" key={st.sno}>
-              <h3>{st.studentname}</h3>
-              <p><strong>Email:</strong> {st.Email}</p>
-              <p><strong>Semester:</strong> {st.semester}</p>
-              <p><strong>Section:</strong> {st.section}</p>
+        {activeTab === "overview" && (
+          <>
+            <div className="coord-stats">
+              <button className="coord-stat" onClick={() => openTab("students")}>
+                <span>Current students</span>
+                <strong>{currentStudents.length}</strong>
+                <small>{withMentor} with a mentor</small>
+              </button>
+              <button className="coord-stat" onClick={() => openTab("mentors")}>
+                <span>Mentors</span>
+                <strong>{mentors.length}</strong>
+                <small>{mentors.filter((m) => m.registered).length} registered</small>
+              </button>
+              <button className="coord-stat" onClick={() => openTab("projects")}>
+                <span>Current projects</span>
+                <strong>{withStatus("active")}</strong>
+                <small>{withStatus("pending")} waiting for a mentor</small>
+              </button>
+              <button className="coord-stat" onClick={() => openTab("reports", { view: "sign" })}>
+                <span>Reports to sign</span>
+                <strong>{reports.filter(waitsForHod).length}</strong>
+                <small>{reports.length} reports in total</small>
+              </button>
+              <button className="coord-stat" onClick={() => openTab("students", { semester: ARCHIVED })}>
+                <span>Archived students</span>
+                <strong>{countIn(ARCHIVED)}</strong>
+                <small>finished semester VI</small>
+              </button>
             </div>
-          ))}
-        </div>
-      )}
 
-      {/* Mentors */}
-      {activeTab === "mentors" && (
-        <div className="user-cards">
-          {mentors.map((m) => (
-            <div className="user-card" key={m.sno}>
-              <h3>{m.facultyname}</h3>
-              <p><strong>Email:</strong> {m.Email}</p>
-              <p><strong>Specialization:</strong> {m.specialization}</p>
-            </div>
-          ))}
-        </div>
-      )}
+            <section className="coord-card">
+              <h2>Students by semester</h2>
+              {PBL_SEMESTERS.map((semester) => (
+                <button key={semester} className="coord-bar" onClick={() => openTab("students", { semester })}>
+                  <span>{semesterLabel(semester)}</span>
+                  <span className="coord-bar-track">
+                    <span style={{ width: `${(countIn(semester) / largest) * 100}%` }} />
+                  </span>
+                  <strong>{countIn(semester)}</strong>
+                </button>
+              ))}
+            </section>
+          </>
+        )}
 
-      {/* Projects */}
-      {activeTab === "projects" && (
-        <div className="user-cards">
-          {projects.map((p) => (
-            <div className="user-card" key={p.id}>
-              <h3>{p.title}</h3>
-              <p><strong>Student:</strong> {p.studentname}</p>
-              <p><strong>Mentor:</strong> {p.facultyname}</p>
-              <p><strong>Status:</strong> {p.status}</p>
-            </div>
-          ))}
-        </div>
-      )}
+        {(activeTab === "students" || activeTab === "mentors") && (
+          <CoordinatorPeople
+            key={activeTab}
+            kind={activeTab}
+            people={activeTab === "students" ? students : mentors}
+            semester={semesterFilter}
+            onSemesterChange={setSemesterFilter}
+            onChanged={handleChanged}
+            onError={handleError}
+          />
+        )}
 
-      {/* Semester */}
-      {activeTab === "semester" && (
-        <div className="user-card">
-          <h3>Current Semesters</h3>
-          {semesters.map((s) => (
-            <p key={s.semester}><strong>Semester {s.semester || "not set"}:</strong> {s.students} students</p>
-          ))}
-          <h3>Start a New Semester</h3>
-          <p>Use this once, when the new semester begins. It will:</p>
-          <ul>
-            <li>move every student up one semester (students in semester VIII stay there)</li>
-            <li>mark accepted projects as completed, so mentors have room again</li>
-            <li>close requests that are still waiting</li>
-            <li>let every student submit a new project</li>
-          </ul>
-          <button onClick={startNewSemester} className="logout-btn">Start New Semester</button>
-        </div>
-      )}
-      </div>
+        {activeTab === "projects" && (
+          <CoordinatorProjects projects={projects} mentors={mentors} onChanged={handleChanged} onError={handleError} />
+        )}
 
+        {activeTab === "reports" && (
+          <CoordinatorReports reports={reports} startView={reportView} onChanged={handleChanged} onError={handleError} />
+        )}
+
+        {activeTab === "semester" && (
+          <>
+            <CoordinatorSemester
+              semesters={semesters}
+              projects={projects}
+              reports={reports}
+              onChanged={handleChanged}
+              onError={handleError}
+            />
+            <CoordinatorBatches onChanged={handleChanged} onError={handleError} />
+          </>
+        )}
+      </main>
     </div>
   );
 }

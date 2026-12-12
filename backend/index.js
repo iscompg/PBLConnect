@@ -8,9 +8,11 @@ import availability_routes from "./routes/availability.js";
 import meetings_routes from "./routes/meetings.js";
 import projects_routes from "./routes/projects.js";
 import reports_routes from "./routes/reports.js";
+import groups_routes from "./routes/groups.js";
 import mentor_request_routes from "./routes/mentor_request_routes.js";
 import diagnostics_routes from "./routes/diagnostics.js";
 import coordinator_routes from "./routes/coordinator_routes.js";
+import coordinator_people_routes from "./routes/coordinator_people_routes.js";
 import errorHandler from "./middleware/errorHandler.js";
 
 const app = express();
@@ -44,9 +46,11 @@ app.use("/api/availability", availability_routes);
 app.use("/api/meetings", meetings_routes);
 app.use("/api/projects", projects_routes);
 app.use("/api/reports", reports_routes);
+app.use("/api/groups", groups_routes);
 app.use("/api/mentor-requests", mentor_request_routes);
 app.use("/api/diagnostics", diagnostics_routes);
 app.use("/api/coordinator", coordinator_routes);
+app.use("/api/coordinator", coordinator_people_routes);
 // Default 404 route
 app.use((req, res) => res.status(404).json({ error: "Not found" }));
 app.use(errorHandler);

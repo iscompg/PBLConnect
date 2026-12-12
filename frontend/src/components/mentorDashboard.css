@@ -358,6 +358,59 @@
   border: 2px solid #e63946;
 }
 
+.report-day {
+  margin-bottom: 20px;
+}
+
+.report-day input {
+  padding: 6px 10px;
+  border: 1px solid #ff7b00;
+  border-radius: 8px;
+  font-family: inherit;
+}
+
+.specialization-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.specialization-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 16px;
+  border: 1px solid #ff7b00;
+  border-radius: 20px;
+  background: #fff0e0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.specialization-list button {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: #b3262f;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.specialization-list button:hover {
+  background: #fbdfe1;
+}
+
+.update-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .specialty-form {
   display: flex;
   flex-direction: column;

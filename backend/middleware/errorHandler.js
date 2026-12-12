@@ -13,7 +13,7 @@ export default function errorHandler(err, req, res, next) {
     message =
       err.code === "LIMIT_FILE_SIZE"
         ? "File is too large (maximum 10 MB)"
-        : "Invalid upload. Send one file in the 'report' field";
+        : "Invalid upload. Send one file at a time";
   } else if (err.type === "entity.parse.failed") {
     message = "Invalid JSON in request body";
   } else if (err.code === "ER_DATA_TOO_LONG") {

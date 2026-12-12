@@ -2,6 +2,11 @@ import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
 import openReport from "../utils/openReport";
+import signReport from "../utils/signReport";
+import { reportLabel, waitsForStudent } from "../utils/reports";
+import Signatures from "./signatures";
+import StudentGroup from "./studentGroup";
+import StudentUpload from "./studentUpload";
 import { formatDate, formatTime, upcomingMeetings } from "../utils/meetings";
 import "./studentDashboard.css";
 
@@ -43,11 +48,9 @@ export default function StudentDashboard() {
     resources: ""
   });
 
-  // Report upload state
-  const [reportFile, setReportFile] = useState(null);
-  const [reportTitle, setReportTitle] = useState("");
-  const [reportDescription, setReportDescription] = useState("");
-  const [reportType, setReportType] = useState("progress");
+  // Which reports can be handed in next, and invitations to other groups
+  const [reportPlan, setReportPlan] = useState(null);
+  const [invitations, setInvitations] = useState([]);
 
   useEffect(() => {
     if (!token) {
@@ -69,7 +72,8 @@ export default function StudentDashboard() {
         }),
         api.get(`/projects/student/${userId}`),
         loadMeetings(),
-        loadReports()
+        loadReports(),
+        loadInvitations()
       ]);
       setProjects(p.data);
 
@@ -133,8 +137,58 @@ export default function StudentDashboard() {
   };
 
   const loadReports = async () => {
-    const res = await api.get(`/reports/student/${userId}`);
-    setReports(res.data);
+    const [list, plan] = await Promise.all([api.get(`/reports/student/${userId}`), api.get("/reports/plan")]);
+    setReports(list.data);
+    setReportPlan(plan.data);
+  };
+
+  const loadInvitations = async () => {
+    const res = await api.get("/groups/invitations");
+    setInvitations(res.data);
+  };
+
+  const showSuccess = (message) => {
+    setSuccess(message);
+    setTimeout(() => setSuccess(""), 3000);
+  };
+
+  const showError = (message) => {
+    setError(message);
+    setTimeout(() => setError(""), 4000);
+  };
+
+  const answerInvitation = async (invitation, accept) => {
+    try {
+      if (accept) await api.post(`/groups/invitations/${invitation.project_id}/accept`);
+      else await api.delete(`/groups/${invitation.project_id}/members/${userId}`);
+      showSuccess(accept ? "You joined the group" : "Invitation declined");
+      fetchData(); // a new group also means a new mentor
+    } catch (err) {
+      showError(err.response?.data?.error || "Could not answer the invitation");
+      loadInvitations();
+    }
+  };
+
+  const handleSignReport = async (report) => {
+    try {
+      const message = await signReport(report);
+      if (!message) return;
+      showSuccess(message);
+      loadReports();
+    } catch (err) {
+      showError(err.response?.data?.error || "Could not sign this report");
+    }
+  };
+
+  const removeReport = async (report) => {
+    if (!window.confirm(`Remove "${report.title}"? You can then upload it again.`)) return;
+    try {
+      await api.delete(`/reports/${report.id}`);
+      showSuccess("Report removed");
+    } catch (err) {
+      showError(err.response?.data?.error || "Could not remove this report");
+    }
+    loadReports();
   };
 
   const cancelMeeting = async (meetingId) => {
@@ -235,38 +289,6 @@ export default function StudentDashboard() {
     }
   };
 
-  const handleReportUpload = async (e) => {
-    e.preventDefault();
-    if (!reportFile) {
-      setError("Please select a file to upload");
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append("report", reportFile);
-    formData.append("title", reportTitle || reportFile.name);
-    formData.append("description", reportDescription);
-    formData.append("type", reportType);
-
-    try {
-      await api.post("/reports/upload", formData, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "multipart/form-data"
-        }
-      });
-      setSuccess("Report uploaded successfully!");
-      setReportFile(null);
-      setReportTitle("");
-      setReportDescription("");
-      loadReports();
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) {
-      setError(err.response?.data?.error || "Failed to upload report");
-      setTimeout(() => setError(""), 3000);
-    }
-  };
-
   const handleMentorCardClick = (mentorId) => {
     setActiveTab("project");
     setProjectForm({ ...projectForm, mentor_id: mentorId.toString() });
@@ -314,6 +336,16 @@ export default function StudentDashboard() {
         </button>
       </div>
 
+      {invitations.map((invitation) => (
+        <div key={invitation.project_id} className="info-card invitation">
+          <p>
+            <strong>{invitation.student_name}</strong> invites you to the project <strong>{invitation.title}</strong> (mentor: {invitation.mentor_name}).
+          </p>
+          <button className="review-btn" onClick={() => answerInvitation(invitation, true)}>Accept</button>{" "}
+          <button className="review-btn" onClick={() => answerInvitation(invitation, false)}>Decline</button>
+        </div>
+      ))}
+
       <div className="tab-content">
         {activeTab === "overview" && (
           <div className="overview-tab">
@@ -325,7 +357,7 @@ export default function StudentDashboard() {
                 <>
                   <p><strong>{myMentor.facultyname}</strong></p>
                   <p><strong>Email:</strong> {myMentor.Email}</p>
-                  <p><strong>Specialization:</strong> {myMentor.specialization || "N/A"}</p>
+                  <p><strong>Specializations:</strong> {myMentor.specialization || "N/A"}</p>
                   <p><strong>Project:</strong> {acceptedProject.title}</p>
                 </>
               ) : (
@@ -409,36 +441,14 @@ export default function StudentDashboard() {
 
               <div className="info-card">
                 <h3>Upload Report</h3>
-                <form onSubmit={handleReportUpload} className="upload-form-vertical">
-                  <input
-                    type="file"
-                    onChange={(e) => setReportFile(e.target.files[0])}
-                    accept=".pdf,.doc,.docx"
-                    required
-                  />
-                  <input
-                    type="text"
-                    placeholder="Report Title (optional)"
-                    value={reportTitle}
-                    onChange={(e) => setReportTitle(e.target.value)}
-                  />
-                  <textarea
-                    placeholder="Description (optional)"
-                    value={reportDescription}
-                    onChange={(e) => setReportDescription(e.target.value)}
-                    rows="3"
-                  />
-                  <select
-                    value={reportType}
-                    onChange={(e) => setReportType(e.target.value)}
-                  >
-                    <option value="progress">Progress Report</option>
-                    <option value="weekly">Weekly Report</option>
-                    <option value="monthly">Monthly Report</option>
-                    <option value="final">Final Report</option>
-                  </select>
-                  <button type="submit" className="upload-btn">Upload Report</button>
-                </form>
+                <StudentUpload
+                  plan={reportPlan}
+                  onUploaded={() => {
+                    showSuccess("Report uploaded successfully!");
+                    loadReports();
+                  }}
+                  onError={showError}
+                />
               </div>
             </div>
 
@@ -451,10 +461,12 @@ export default function StudentDashboard() {
                   <thead>
                     <tr>
                       <th>Title</th>
-                      <th>Type</th>
+                      <th>Semester</th>
+                      <th>Report</th>
                       <th>Submitted</th>
                       <th>Status</th>
                       <th>Feedback</th>
+                      <th>Signatures</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -462,11 +474,21 @@ export default function StudentDashboard() {
                     {reports.map(r => (
                       <tr key={r.id}>
                         <td>{r.title}</td>
-                        <td>{r.type}</td>
+                        <td>{r.semester || "-"}</td>
+                        <td>{reportLabel(r)}</td>
                         <td>{new Date(r.submitted_at).toLocaleDateString()}</td>
                         <td>{r.status}</td>
                         <td className="long-text">{r.feedback || "-"}</td>
-                        <td><button onClick={() => handleOpenReport(r)} className="review-btn">View</button></td>
+                        <td><Signatures report={r} /></td>
+                        <td className="report-actions">
+                          <button onClick={() => handleOpenReport(r)} className="review-btn">View</button>
+                          {waitsForStudent(r, userId) && !r.mentor_signed_at && (
+                            <button onClick={() => handleSignReport(r)} className="review-btn">Sign</button>
+                          )}
+                          {r.student_id === Number(userId) && r.status === "submitted" && !r.mentor_signed_at && !r.hod_signed_at && (
+                            <button onClick={() => removeReport(r)} className="review-btn">Remove</button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -490,7 +512,7 @@ export default function StudentDashboard() {
                     onClick={() => canRequest(m) && handleMentorCardClick(m.sno)}
                   >
                     <h4>{m.facultyname}</h4>
-                    <p><strong>Specialization:</strong> {m.specialization || "N/A"}</p>
+                    <p><strong>Specializations:</strong> {m.specialization || "N/A"}</p>
                     <p><strong>Email:</strong> {m.Email}</p>
                     <p><strong>Free time slots:</strong> {m.free_slots}</p>
                     <p><strong>Projects:</strong> {m.active_projects} / {m.max_projects}</p>
@@ -536,13 +558,26 @@ export default function StudentDashboard() {
                   <button type="submit" className="upload-btn" disabled={!projectUpdate.trim()}>Send to Mentor</button>
                 </form>
 
-                {currentProject.status === "pending" && (
+                {currentProject.status === "pending" && currentProject.student_id === Number(userId) && (
                   <p>
                     Want to ask another mentor instead?{" "}
                     <button onClick={withdrawProject} className="review-btn">Withdraw Project</button>
                   </p>
                 )}
               </div>
+            )}
+
+            {currentProject && (
+              <StudentGroup
+                project={currentProject}
+                userId={Number(userId)}
+                onChanged={(message) => {
+                  showSuccess(message);
+                  loadProjects();
+                  loadReports();
+                }}
+                onError={showError}
+              />
             )}
 
             {pastProjects.length > 0 && (
@@ -574,7 +609,7 @@ export default function StudentDashboard() {
             {!currentProject && (
             <>
             <h2 className="section-title">Submit Project Request</h2>
-            <p className="empty-note">You can have one project per semester.</p>
+            <p className="empty-note">You can have one project per semester. After sending it, you can invite up to 2 classmates to your group.</p>
             <form onSubmit={handleProjectSubmit} className="project-form">
               <label>
                 Select Mentor *
