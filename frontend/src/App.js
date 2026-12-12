@@ -3,6 +3,7 @@ import Login from "./components/login.jsx";
 import Register from "./components/register.jsx";
 import StudentDashboard from "./components/studentDashboard.jsx";
 import MentorDashboard from "./components/mentorDashboard.jsx";
+import CoordinatorDashboard from "./components/coordinatorDashboard.jsx";
 import ProtectedRoute from "./utils/protectedRoute.js";
 
 function App() {
@@ -25,6 +26,14 @@ function App() {
           element={
             <ProtectedRoute role="mentor">
               <MentorDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/coordinator-dashboard"
+          element={
+            <ProtectedRoute role="coordinator">
+              <CoordinatorDashboard />
             </ProtectedRoute>
           }
         />

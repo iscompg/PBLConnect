@@ -32,8 +32,10 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
-    // If token expired or unauthorized
-    if (error.response?.status === 401 || error.response?.status === 403) {
+    // If token expired or unauthorized. Failed logins also return 401/403, but
+    // there the page must stay so the form can show the error.
+    const isAuthCall = /^\/?auth\//.test(error.config?.url || '');
+    if (!isAuthCall && (error.response?.status === 401 || error.response?.status === 403)) {
       localStorage.clear();
       window.location.href = '/login';
     }

@@ -1,13 +1,11 @@
 import express from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
-import db from "../db.js";
-import dotenv from "dotenv";
-dotenv.config();
+import { query } from "../db.js";
+import { SECRET } from "../middleware/auth.js";
+import { asyncHandler, HttpError } from "../utils/helpers.js";
 
 const router = express.Router();
-const SECRET = process.env.JWT_SECRET || "secret123";
-
 
 // ✅ VALIDATION FUNCTIONS
 function validateEmail(email) {
@@ -35,47 +33,54 @@ function validatePassword(password) {
 }
 
 // Register (activate existing user)
-router.post("/register", async (req, res) => {
+router.post("/register", asyncHandler(async (req, res) => {
   const { email, password } = req.body;
-  if (!email || !password)
-    return res.status(400).json({ error: "Email and password required" });
+  if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+    throw new HttpError(400, "Email and password required");
+  }
+  if (!validateEmail(email)) throw new HttpError(400, "Invalid email address");
+  const check = validatePassword(password);
+  if (!check.valid) throw new HttpError(400, check.message);
+
+  const users = await query("SELECT id, is_activated FROM users WHERE email = ?", [email]);
+  if (users.length === 0) throw new HttpError(404, "User not found. Contact admin.");
+
+  // Only accounts that are not active yet: otherwise anyone could reset
+  // another user's password just by knowing their email.
+  const alreadyActive = new HttpError(409, "Account is already activated. Please log in.");
+  if (users[0].is_activated) throw alreadyActive;
 
   const hashed = await bcrypt.hash(password, 10);
-  const query = `
-    UPDATE users 
-    SET password=?, is_activated=1
-    WHERE email=?`;
+  const result = await query(
+    "UPDATE users SET password = ?, is_activated = 1 WHERE id = ? AND is_activated = 0",
+    [hashed, users[0].id]
+  );
+  if (result.affectedRows === 0) throw alreadyActive;
 
-  db.query(query, [hashed, email], (err, result) => {
-    if (err) return res.status(500).json({ error: "Database error" });
-    if (result.affectedRows === 0)
-      return res.status(404).json({ error: "User not found. Contact admin." });
-    res.json({ message: "Account activated successfully" });
-  });
-});
+  res.json({ message: "Account activated successfully" });
+}));
 
 // Login
-router.post("/login", (req, res) => {
+router.post("/login", asyncHandler(async (req, res) => {
   const { email, password } = req.body;
-  db.query("SELECT * FROM users WHERE email=?", [email], async (err, results) => {
-    if (err || results.length === 0)
-      return res.status(401).json({ error: "Invalid credentials" });
+  if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+    throw new HttpError(400, "Email and password required");
+  }
 
-    const user = results[0];
-    if (!user.is_activated)
-      return res.status(403).json({ error: "Account not activated" });
+  const [user] = await query("SELECT * FROM users WHERE email = ?", [email]);
+  if (!user) throw new HttpError(401, "Invalid credentials");
+  if (!user.is_activated || !user.password) throw new HttpError(403, "Account not activated");
 
-    const match = await bcrypt.compare(password, user.password);
-    if (!match) return res.status(401).json({ error: "Invalid credentials" });
+  const match = await bcrypt.compare(password, user.password);
+  if (!match) throw new HttpError(401, "Invalid credentials");
 
-    const token = jwt.sign(
-      { id: user.id, role: user.role, email: user.email },
-      SECRET,
-      { expiresIn: "1h" }
-    );
+  const token = jwt.sign(
+    { id: user.id, role: user.role, email: user.email },
+    SECRET,
+    { expiresIn: "1h" }
+  );
 
-    res.json({ token, userId: user.id, role: user.role });
-  });
-});
+  res.json({ token, userId: user.id, role: user.role });
+}));
 
 export default router;
