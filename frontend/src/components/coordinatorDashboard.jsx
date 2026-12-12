@@ -11,6 +11,8 @@ export default function CoordinatorDashboard() {
   const [students, setStudents] = useState([]);
   const [mentors, setMentors] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [semesters, setSemesters] = useState([]);
+  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -25,19 +27,40 @@ export default function CoordinatorDashboard() {
   const fetchAll = async () => {
     try {
       setLoading(true);
-      const [s, m, p] = await Promise.all([
+      const [s, m, p, sem] = await Promise.all([
         api.get("/coordinator/students"),
         api.get("/coordinator/mentors"),
-        api.get("/coordinator/projects")
+        api.get("/coordinator/projects"),
+        api.get("/coordinator/semester")
       ]);
       setStudents(s.data);
       setMentors(m.data);
       setProjects(p.data);
+      setSemesters(sem.data);
     } catch (err) {
       console.error("Error fetching data:", err);
       setError(err.response?.data?.error || "Failed to load coordinator data");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openProjects = projects.filter((p) => p.status === "active" || p.status === "pending").length;
+
+  const startNewSemester = async () => {
+    const answer = window.prompt(
+      `This moves every student up one semester and closes ${openProjects} current project(s). ` +
+      "It cannot be undone.\n\nType NEW SEMESTER to continue:"
+    );
+    if (answer?.trim().toUpperCase() !== "NEW SEMESTER") return;
+    setError("");
+    setSuccess("");
+    try {
+      const res = await api.post("/coordinator/semester/advance", { current: semesters });
+      setSuccess(`New semester started. ${res.data.promoted} students moved up, ${res.data.completed} projects completed.`);
+      fetchAll();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not start the new semester");
     }
   };
 
@@ -71,10 +94,14 @@ export default function CoordinatorDashboard() {
         <button className={activeTab === "projects" ? "active" : ""} onClick={() => setActiveTab("projects")}>
           Projects
         </button>
+        <button className={activeTab === "semester" ? "active" : ""} onClick={() => setActiveTab("semester")}>
+          Semester
+        </button>
       </div>
 
       <div className="main-content">
       {error && <p className="error-banner">{error}</p>}
+      {success && <p className="success-banner">{success}</p>}
 
       {/* Overview */}
       {activeTab === "overview" && (
@@ -134,6 +161,25 @@ export default function CoordinatorDashboard() {
               <p><strong>Status:</strong> {p.status}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Semester */}
+      {activeTab === "semester" && (
+        <div className="user-card">
+          <h3>Current Semesters</h3>
+          {semesters.map((s) => (
+            <p key={s.semester}><strong>Semester {s.semester || "not set"}:</strong> {s.students} students</p>
+          ))}
+          <h3>Start a New Semester</h3>
+          <p>Use this once, when the new semester begins. It will:</p>
+          <ul>
+            <li>move every student up one semester (students in semester VIII stay there)</li>
+            <li>mark accepted projects as completed, so mentors have room again</li>
+            <li>close requests that are still waiting</li>
+            <li>let every student submit a new project</li>
+          </ul>
+          <button onClick={startNewSemester} className="logout-btn">Start New Semester</button>
         </div>
       )}
       </div>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
+import PasswordRules from "./passwordRules";
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -26,6 +27,7 @@ export default function Register() {
         <form onSubmit={handleSubmit} className="auth-form">
           <input placeholder="University Email" value={email} onChange={e => setEmail(e.target.value)} required />
           <input placeholder="New Password" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+          <PasswordRules password={password} />
           <button type="submit">Activate</button>
         </form>
         {msg && <p className={msg.includes("successfully") ? "success" : "error"}>{msg}</p>}

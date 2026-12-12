@@ -32,8 +32,10 @@ export const query = async (sql, params) => {
   return result;
 };
 
-// Runs work(query) in a transaction: commits if it resolves, rolls back if it throws
-export const withTransaction = async (work) => {
+// Runs work(query) in a transaction: commits if it resolves, rolls back if it throws.
+// MySQL may cancel one of two clashing transactions (deadlock); that one is retried,
+// so work must not do anything besides database queries.
+export const withTransaction = async (work, retries = 3) => {
   const conn = await db.promise().getConnection();
   try {
     await conn.beginTransaction();
@@ -42,10 +44,11 @@ export const withTransaction = async (work) => {
     return result;
   } catch (err) {
     await conn.rollback().catch(() => {});
-    throw err;
+    if (err.code !== "ER_LOCK_DEADLOCK" || retries === 0) throw err;
   } finally {
     conn.release();
   }
+  return withTransaction(work, retries - 1);
 };
 
 export default db;

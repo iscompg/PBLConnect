@@ -5,10 +5,15 @@ import {
   asyncHandler, HttpError, mentorUserIdFromSno, requireOwnMentorId,
   requireStudentAccess, buildUpdate, requireOneOf,
 } from '../utils/helpers.js';
+import { MAX_PROJECTS } from '../utils/limits.js';
+import { joinStudent, joinMentor, STUDENT_DETAILS, MENTOR_DETAILS } from '../utils/people.js';
+import { requireNoCurrentProject, enforceActiveProjectRules } from '../utils/projectRules.js';
 
 const router = express.Router();
 
 const STATUSES = ['pending', 'active', 'completed', 'rejected'];
+const SELECT_PROJECTS = `SELECT p.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}
+  FROM projects p ${joinStudent("p.student_id")} ${joinMentor("p.mentor_id")}`;
 const DETAILS = ['title', 'description', 'domain', 'objectives', 'timeline', 'resources'];
 
 // Get all projects (coordinator only)
@@ -19,7 +24,7 @@ router.get('/', authenticateToken, authorizeRole(['coordinator']), asyncHandler(
 // Get projects by mentor (mentorId is the mentor's sno)
 router.get('/mentor/:mentorId', authenticateToken, asyncHandler(async (req, res) => {
   const mentorUserId = await requireOwnMentorId(req);
-  res.json(await query("SELECT * FROM projects WHERE mentor_id = ? ORDER BY created_at DESC", [mentorUserId]));
+  res.json(await query(`${SELECT_PROJECTS} WHERE p.mentor_id = ? ORDER BY p.created_at DESC`, [mentorUserId]));
 }));
 
 // Get projects by student (a mentor only sees the ones sent to them)
@@ -27,7 +32,7 @@ router.get('/student/:studentId', authenticateToken, asyncHandler(async (req, re
   const studentId = requireStudentAccess(req);
   const isMentor = req.user.role === 'mentor';
   res.json(await query(
-    `SELECT * FROM projects WHERE student_id = ? ${isMentor ? "AND mentor_id = ?" : ""} ORDER BY created_at DESC`,
+    `${SELECT_PROJECTS} WHERE p.student_id = ? ${isMentor ? "AND p.mentor_id = ?" : ""} ORDER BY p.created_at DESC`,
     isMentor ? [studentId, req.user.id] : [studentId]
   ));
 }));
@@ -38,16 +43,45 @@ router.post('/', authenticateToken, authorizeRole(['student']), asyncHandler(asy
   if (!title || !mentor_id) throw new HttpError(400, "Title and mentor_id are required");
 
   const mentorUserId = await mentorUserIdFromSno(mentor_id);
-  const result = await query(
-    `INSERT INTO projects (student_id, mentor_id, title, description, domain, objectives, timeline, resources, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-    [req.user.id, mentorUserId, title, description || null, domain || null, objectives || null, timeline || null, resources || null]
+
+  const [{ total }] = await query(
+    "SELECT COUNT(*) AS total FROM projects WHERE mentor_id = ? AND status = 'active'",
+    [mentorUserId]
   );
+  if (total >= MAX_PROJECTS) {
+    throw new HttpError(409, `This mentor already has ${MAX_PROJECTS} projects. Please choose another mentor.`);
+  }
+
+  const result = await withTransaction(async (tx) => {
+    await requireNoCurrentProject(tx, req.user.id);
+    return tx(
+      `INSERT INTO projects (student_id, mentor_id, title, description, domain, objectives, timeline, resources, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [req.user.id, mentorUserId, title, description || null, domain || null, objectives || null, timeline || null, resources || null]
+    );
+  });
   res.status(201).json({ id: result.insertId, message: "Project created successfully" });
 }));
 
-// Update project. Mentors set the status, students edit the details of their
-// own project, coordinators can do both. mentor_id in the body is a sno.
+// Add something to a submitted project. It is appended to the description with
+// the date, so the mentor sees the original proposal and every addition.
+router.post('/:id/updates', authenticateToken, authorizeRole(['student']), asyncHandler(async (req, res) => {
+  const text = typeof req.body.text === 'string' ? req.body.text.trim() : "";
+  if (!text) throw new HttpError(400, "Write what you want to add");
+  if (text.length > 2000) throw new HttpError(400, "Please keep it under 2000 characters");
+
+  const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const result = await query(
+    `UPDATE projects SET description = CONCAT_WS('\n\n', NULLIF(description, ''), ?), updated_at = NOW()
+     WHERE id = ? AND student_id = ? AND status IN ('pending', 'active')`,
+    [`Added on ${date}:\n${text}`, req.params.id, req.user.id]
+  );
+  if (result.affectedRows === 0) throw new HttpError(404, "Project not found or already closed");
+  res.status(201).json({ message: "Sent to your mentor" });
+}));
+
+// Update project. Mentors set the status, students edit their own project until
+// it is accepted, coordinators can do both. mentor_id in the body is a sno.
 router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { status, mentor_id } = req.body;
@@ -68,18 +102,12 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
 
   if (role !== 'mentor' && mentor_id !== undefined) {
     const mentorUserId = await mentorUserIdFromSno(mentor_id);
-    if (role === 'student') {
-      // A new mentor has to approve the project again. This must come before
-      // mentor_id, because MySQL applies SET assignments left to right.
-      sets.push("status = IF(mentor_id = ?, status, 'pending')");
-      params.push(mentorUserId);
-    }
     sets.push("mentor_id = ?");
     params.push(mentorUserId);
   }
   if (sets.length === 0) throw new HttpError(400, "No fields to update");
 
-  const owner = { mentor: "AND mentor_id = ?", student: "AND student_id = ?", coordinator: "" }[role];
+  const owner = { mentor: "AND mentor_id = ?", student: "AND student_id = ? AND status = 'pending'", coordinator: "" }[role];
 
   await withTransaction(async (tx) => {
     const result = await tx(
@@ -87,6 +115,8 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
       owner ? [...params, id, userId] : [...params, id]
     );
     if (result.affectedRows === 0) throw new HttpError(404, "Project not found or access denied");
+
+    await enforceActiveProjectRules(tx, id);
 
     // The dashboard answers the project, not the mentor request that was sent
     // with it, so answer that request too. Older requests have no project_id.
@@ -104,14 +134,23 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
   res.json({ message: "Project updated successfully" });
 }));
 
-// Delete project
+// Delete project: students can withdraw one that is still pending
 router.delete('/:id', authenticateToken, authorizeRole(['student', 'coordinator']), asyncHandler(async (req, res) => {
   const isStudent = req.user.role === 'student';
-  const result = await query(
-    `DELETE FROM projects WHERE id = ? ${isStudent ? "AND student_id = ?" : ""}`,
-    isStudent ? [req.params.id, req.user.id] : [req.params.id]
-  );
-  if (result.affectedRows === 0) throw new HttpError(404, "Project not found or access denied");
+  await withTransaction(async (tx) => {
+    const [project] = await tx(
+      `SELECT * FROM projects WHERE id = ? ${isStudent ? "AND student_id = ? AND status = 'pending'" : ""} FOR UPDATE`,
+      isStudent ? [req.params.id, req.user.id] : [req.params.id]
+    );
+    if (!project) throw new HttpError(404, "Project not found or already answered");
+    // Also remove the request that was sent to the mentor with it
+    await tx(
+      `DELETE FROM mentor_requests WHERE status = 'pending' AND student_id = ? AND mentor_id = ?
+         AND (project_id = ? OR (project_id IS NULL AND project_title = ?))`,
+      [project.student_id, project.mentor_id, project.id, project.title]
+    );
+    await tx("DELETE FROM projects WHERE id = ?", [project.id]);
+  });
   res.json({ message: "Project deleted successfully" });
 }));
 

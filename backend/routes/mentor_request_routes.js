@@ -6,6 +6,7 @@ import {
   asyncHandler, HttpError, mentorUserIdFromSno, requireOwnMentorId,
   requireStudentAccess, requireOneOf,
 } from "../utils/helpers.js";
+import { enforceActiveProjectRules } from "../utils/projectRules.js";
 
 const router = express.Router();
 
@@ -82,6 +83,7 @@ router.put("/:id", authenticateToken, authorizeRole(["mentor"]), asyncHandler(as
         "UPDATE projects SET status = ? WHERE id = ? AND mentor_id = ? AND status = 'pending'",
         [status === "accepted" ? "active" : "rejected", request.project_id, req.user.id]
       );
+      await enforceActiveProjectRules(tx, request.project_id);
     }
   });
   res.json({ message: "Request updated successfully" });

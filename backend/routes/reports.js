@@ -11,6 +11,7 @@ import { authenticateToken, authorizeRole } from "../middleware/auth.js";
 import {
   asyncHandler, HttpError, requireOwnMentorId, requireStudentAccess, requireOneOf,
 } from "../utils/helpers.js";
+import { joinStudent, joinMentor, STUDENT_DETAILS, MENTOR_DETAILS } from "../utils/people.js";
 
 const router = express.Router();
 
@@ -45,6 +46,9 @@ const removeFile = (filePath) =>
 const MENTOR_CAN_SEE = `(r.mentor_id = ? OR (r.mentor_id IS NULL AND EXISTS (
   SELECT 1 FROM projects p
   WHERE p.student_id = r.student_id AND p.mentor_id = ? AND p.status IN ('active', 'completed'))))`;
+
+const SELECT_REPORTS = `SELECT r.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}
+  FROM reports r ${joinStudent("r.student_id")} ${joinMentor("r.mentor_id")}`;
 
 // SQL condition limiting reports to what this user may access
 const accessFor = ({ id, role }) => {
@@ -92,7 +96,7 @@ router.get("/student/:studentId", authenticateToken, asyncHandler(async (req, re
   const studentId = requireStudentAccess(req);
   const access = accessFor(req.user);
   res.json(await query(
-    `SELECT r.* FROM reports r WHERE r.student_id = ? AND ${access.clause} ORDER BY r.submitted_at DESC`,
+    `${SELECT_REPORTS} WHERE r.student_id = ? AND ${access.clause} ORDER BY r.submitted_at DESC`,
     [studentId, ...access.params]
   ));
 }));
@@ -101,7 +105,7 @@ router.get("/student/:studentId", authenticateToken, asyncHandler(async (req, re
 router.get("/mentor/:mentorId", authenticateToken, asyncHandler(async (req, res) => {
   const mentorUserId = await requireOwnMentorId(req);
   res.json(await query(
-    `SELECT r.* FROM reports r WHERE ${MENTOR_CAN_SEE} ORDER BY r.submitted_at DESC`,
+    `${SELECT_REPORTS} WHERE ${MENTOR_CAN_SEE} ORDER BY r.submitted_at DESC`,
     [mentorUserId, mentorUserId]
   ));
 }));
@@ -110,7 +114,7 @@ router.get("/mentor/:mentorId", authenticateToken, asyncHandler(async (req, res)
 router.get("/", authenticateToken, authorizeRole(["mentor", "coordinator"]), asyncHandler(async (req, res) => {
   const access = accessFor(req.user);
   res.json(await query(
-    `SELECT r.* FROM reports r WHERE ${access.clause} ORDER BY r.submitted_at DESC`,
+    `${SELECT_REPORTS} WHERE ${access.clause} ORDER BY r.submitted_at DESC`,
     access.params
   ));
 }));

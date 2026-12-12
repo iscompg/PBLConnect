@@ -109,6 +109,10 @@
   font-size: 1.3rem;
 }
 
+.my-mentor p {
+  margin: 6px 0;
+}
+
 .mentor-select {
   width: 100%;
   padding: 12px;
@@ -230,6 +234,22 @@
 .request-btn:hover {
   background: #e96c00;
   transform: scale(1.05);
+}
+
+.request-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.upload-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.empty-note {
+  text-align: center;
+  color: #555;
 }
 
 /* PROJECT FORM */

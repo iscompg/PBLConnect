@@ -2,10 +2,11 @@ import express from "express";
 import { query } from "../db.js";
 import { authenticateToken, authorizeRole } from "../middleware/auth.js";
 import { asyncHandler, HttpError } from "../utils/helpers.js";
+import { MAX_PROJECTS, MAX_SLOTS } from "../utils/limits.js";
+import { releaseFinishedSlots } from "../utils/slots.js";
 
 const router = express.Router();
 
-const TOTAL_SLOTS = 15;
 const PUBLIC_COLUMNS = "sno, facultyname, designation, specialization, Email";
 
 // Fetch mentor info
@@ -37,25 +38,25 @@ router.put("/specialty", authenticateToken, authorizeRole(["mentor"]), asyncHand
 router.get("/stats", authenticateToken, authorizeRole(["mentor"]), asyncHandler(async (req, res) => {
   const mentorUserId = req.user.id;
 
-  // A student counts once, whether the mentor accepted the project or the request
-  const [{ studentsCount }] = await query(
-    `SELECT COUNT(*) AS studentsCount FROM (
-       SELECT student_id FROM projects WHERE mentor_id = ? AND status IN ('active', 'completed')
-       UNION
-       SELECT student_id FROM mentor_requests WHERE mentor_id = ? AND status = 'accepted'
-     ) AS assigned`,
-    [mentorUserId, mentorUserId]
+  // Only this semester's students: older projects are 'completed'
+  const [{ studentsCount, activeProjects }] = await query(
+    "SELECT COUNT(DISTINCT student_id) AS studentsCount, COUNT(*) AS activeProjects FROM projects WHERE mentor_id = ? AND status = 'active'",
+    [mentorUserId]
   );
-  const [{ bookedSlots }] = await query(
-    "SELECT COUNT(*) AS bookedSlots FROM availability WHERE mentor_id = ? AND status = 'booked'",
+  await releaseFinishedSlots();
+  const [{ addedSlots, bookedSlots }] = await query(
+    "SELECT COUNT(*) AS addedSlots, COUNT(IF(status = 'booked', 1, NULL)) AS bookedSlots FROM availability WHERE mentor_id = ?",
     [mentorUserId]
   );
 
   res.json({
     studentsCount,
+    activeProjects,
+    maxProjects: MAX_PROJECTS,
+    addedSlots,
     bookedSlots,
-    remainingSlots: Math.max(0, TOTAL_SLOTS - bookedSlots),
-    totalSlots: TOTAL_SLOTS,
+    remainingSlots: Math.max(0, MAX_SLOTS - addedSlots), // how many can still be added
+    totalSlots: MAX_SLOTS,
   });
 }));
 

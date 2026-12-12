@@ -231,6 +231,36 @@
   background: #e96c00;
 }
 
+.review-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.review-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  margin-bottom: 8px;
+  border: 2px solid #ff7b00;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  font-family: 'Poppins', sans-serif;
+  resize: vertical;
+}
+
+/* Keeps the line breaks people typed */
+.long-text,
+.feedback-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.feedback-text {
+  margin-top: 4px;
+  color: #555;
+  font-size: 0.85rem;
+}
+
 .projects-list {
   display: flex;
   flex-direction: column;
@@ -262,6 +292,24 @@
   font-weight: 600;
 }
 
+.add-slot button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.slot-free,
+.slot-booked {
+  font-weight: 600;
+  text-transform: capitalize;
+  color: #1e9c60;
+}
+
+.slot-booked {
+  color: #ff7b00;
+}
+
+.status-active,
+.status-completed,
 .status-approved {
   color: #1e9c60;
   font-weight: 600;

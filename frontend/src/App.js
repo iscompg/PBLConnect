@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Login from "./components/login.jsx";
 import Register from "./components/register.jsx";
+import ForgotPassword from "./components/forgotPassword.jsx";
+import ResetPassword from "./components/resetPassword.jsx";
 import StudentDashboard from "./components/studentDashboard.jsx";
 import MentorDashboard from "./components/mentorDashboard.jsx";
 import CoordinatorDashboard from "./components/coordinatorDashboard.jsx";
@@ -13,6 +15,8 @@ function App() {
         <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route
           path="/student-dashboard"
           element={

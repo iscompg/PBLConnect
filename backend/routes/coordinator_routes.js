@@ -1,7 +1,9 @@
 // coordinator_routes.js
 import express from "express";
-import db from "../db.js";
+import db, { query, withTransaction } from "../db.js";
 import { authenticateToken, authorizeRole } from "../middleware/auth.js";
+import { asyncHandler, HttpError } from "../utils/helpers.js";
+import { semesterCounts, startNewSemester } from "../utils/semester.js";
 
 const router = express.Router();
 
@@ -100,5 +102,24 @@ router.get("/stats", authenticateToken, authorizeRole(["coordinator"]), (req, re
     });
   });
 });
+
+// How many students are in each semester
+router.get("/semester", authenticateToken, authorizeRole(["coordinator"]), asyncHandler(async (req, res) => {
+  res.json(await semesterCounts(query));
+}));
+
+// Start a new semester. The body must contain the counts the coordinator saw,
+// so a double click or an old browser tab cannot move everyone up twice.
+router.post("/semester/advance", authenticateToken, authorizeRole(["coordinator"]), asyncHandler(async (req, res) => {
+  const result = await withTransaction(async (tx) => {
+    await tx("SELECT sno FROM aiml_students FOR UPDATE");
+    const current = await semesterCounts(tx);
+    if (JSON.stringify(current) !== JSON.stringify(req.body.current)) {
+      throw new HttpError(409, "The semesters have changed in the meantime. Reload the page and check again.");
+    }
+    return startNewSemester(tx);
+  });
+  res.json({ message: "New semester started", ...result });
+}));
 
 export default router;

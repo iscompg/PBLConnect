@@ -65,6 +65,12 @@ export default function Login() {
         {error && <p className="error-banner">{error}</p>}
 
         <p className="auth-footer">
+          <a href="/forgot-password" style={{ color: "#ff7b00", fontWeight: "bold" }}>
+            Forgot password?
+          </a>
+        </p>
+
+        <p className="auth-footer">
           New user?{" "}
           <a href="/register" style={{ color: "#ff7b00", fontWeight: "bold" }}>
             Register here

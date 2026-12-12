@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
+import openReport from "../utils/openReport";
+import { divideTime, formatDate, formatTime, upcomingMeetings } from "../utils/meetings";
 import "./mentorDashboard.css";
 
 export default function MentorDashboard() {
@@ -14,16 +16,26 @@ export default function MentorDashboard() {
 
   // Overview tab state
   const [reports, setReports] = useState([]);
+  const [review, setReview] = useState(null); // { id, feedback } of the report being reviewed
   const [availabilityForm, setAvailabilityForm] = useState({
     day: "",
     start_time: "",
     end_time: "",
-    location: ""
+    location: "",
+    slot_minutes: "20"
   });
 
   // Projects tab state
   const [projects, setProjects] = useState([]);
-  const [stats, setStats] = useState({ studentsCount: 0, remainingSlots: 15, bookedSlots: 0 });
+  const [stats, setStats] = useState({
+    studentsCount: 0, activeProjects: 0, maxProjects: 7, bookedSlots: 0, remainingSlots: 7, totalSlots: 7
+  });
+
+  // Availability tab state
+  const [slots, setSlots] = useState([]);
+  const [meetings, setMeetings] = useState([]);
+  const upcoming = upcomingMeetings(meetings);
+  const newSlots = divideTime(availabilityForm.start_time, availabilityForm.end_time, Number(availabilityForm.slot_minutes));
 
   // Specialty tab state
   const [specialty, setSpecialty] = useState("");
@@ -63,6 +75,8 @@ export default function MentorDashboard() {
         headers: { Authorization: `Bearer ${token}` }
       });
       setStats(statsRes.data);
+
+      await loadSchedule(mentorSno);
     } catch (err) {
       console.error("Error loading mentor data:", err);
       setError(err.response?.data?.error || "Failed to load data");
@@ -75,14 +89,66 @@ export default function MentorDashboard() {
     }
   };
 
+  const submitReview = async (e) => {
+    e.preventDefault();
+    const saved = await handleUpdateReport(review.id, "reviewed", review.feedback.trim());
+    if (saved) setReview(null); // on an error, keep what the mentor typed
+  };
+
+  const loadSchedule = async (mentorSno) => {
+    const [slotsRes, meetingsRes] = await Promise.all([
+      api.get(`/availability/mentor/${mentorSno}`),
+      api.get(`/meetings/mentor/${mentorSno}`)
+    ]);
+    setSlots(slotsRes.data);
+    setMeetings(meetingsRes.data);
+  };
+
+  const showError = (message) => {
+    setError(message);
+    setTimeout(() => setError(""), 3000);
+  };
+
+  const handleDeleteSlot = async (slotId) => {
+    try {
+      await api.delete(`/availability/${slotId}`);
+      setSuccess("Time slot removed");
+      loadData();
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      showError(err.response?.data?.error || "Failed to remove slot");
+    }
+  };
+
+  const handleCancelMeeting = async (meetingId) => {
+    if (!window.confirm("Cancel this meeting? The time slot will be free again.")) return;
+    try {
+      await api.put(`/meetings/${meetingId}`, { status: "cancelled" });
+      setSuccess("Meeting cancelled");
+      loadData();
+      setTimeout(() => setSuccess(""), 3000);
+    } catch (err) {
+      showError(err.response?.data?.error || "Failed to cancel meeting");
+    }
+  };
+
+  const handleOpenReport = async (report) => {
+    try {
+      await openReport(report);
+    } catch (err) {
+      showError("Could not open this report");
+    }
+  };
+
   const handleAddSlot = async (e) => {
     e.preventDefault();
     try {
-      await api.post("/availability", availabilityForm, {
+      const res = await api.post("/availability", availabilityForm, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setSuccess("Availability slot added successfully!");
-      setAvailabilityForm({ day: "", start_time: "", end_time: "", location: "" });
+      setSuccess(res.data.message);
+      setAvailabilityForm({ ...availabilityForm, day: "", start_time: "", end_time: "", location: "" });
+      loadData();
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to add slot");
@@ -101,9 +167,11 @@ export default function MentorDashboard() {
       setSuccess("Report updated successfully!");
       loadData();
       setTimeout(() => setSuccess(""), 3000);
+      return true;
     } catch (err) {
       setError(err.response?.data?.error || "Failed to update report");
       setTimeout(() => setError(""), 3000);
+      return false;
     }
   };
 
@@ -178,6 +246,12 @@ export default function MentorDashboard() {
           Overview
         </button>
         <button
+          className={activeTab === "availability" ? "active" : ""}
+          onClick={() => setActiveTab("availability")}
+        >
+          Availability
+        </button>
+        <button
           className={activeTab === "projects" ? "active" : ""}
           onClick={() => setActiveTab("projects")}
         >
@@ -204,18 +278,135 @@ export default function MentorDashboard() {
                   <span className="stat-value">{stats.studentsCount}</span>
                 </div>
                 <div className="stat-item">
-                  <span className="stat-label">Booked Slots:</span>
-                  <span className="stat-value">{stats.bookedSlots} / {stats.totalSlots}</span>
+                  <span className="stat-label">Projects:</span>
+                  <span className="stat-value">{stats.activeProjects} / {stats.maxProjects}</span>
                 </div>
                 <div className="stat-item">
-                  <span className="stat-label">Remaining Slots:</span>
-                  <span className="stat-value">{stats.remainingSlots}</span>
+                  <span className="stat-label">Time Slots Added:</span>
+                  <span className="stat-value">{slots.length} / {stats.totalSlots}</span>
+                </div>
+                <div className="stat-item">
+                  <span className="stat-label">Time Slots Booked:</span>
+                  <span className="stat-value">{stats.bookedSlots}</span>
                 </div>
               </div>
             </div>
 
             <div className="info-card">
-              <h3>Set Availability</h3>
+              <h3>Upcoming Meetings</h3>
+              {upcoming.length === 0 ? (
+                <p className="empty">No meetings booked yet</p>
+              ) : (
+                <table className="reports-table">
+                  <thead>
+                    <tr>
+                      <th>Student</th>
+                      <th>Date</th>
+                      <th>Time</th>
+                      <th>Location</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {upcoming.map((m) => (
+                      <tr key={m.id}>
+                        <td>{m.student_name}<br /><small>{m.student_email}</small></td>
+                        <td>{formatDate(m.meeting_date)}</td>
+                        <td>{formatTime(m.meeting_time)}</td>
+                        <td>{m.location || "-"}</td>
+                        <td>
+                          <button onClick={() => handleCancelMeeting(m.id)} className="review-btn">Cancel</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="info-card">
+              <h3>Reports</h3>
+              {reports.length === 0 ? (
+                <p className="empty">No reports submitted yet</p>
+              ) : (
+                <table className="reports-table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Student</th>
+                      <th>Type</th>
+                      <th>Status</th>
+                      <th>Submitted</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reports.map((report) => (
+                      <React.Fragment key={report.id}>
+                      <tr>
+                        <td>{report.title}</td>
+                        <td>{report.student_name}</td>
+                        <td>{report.type}</td>
+                        <td>
+                          {report.status}
+                          {report.feedback && <div className="feedback-text">{report.feedback}</div>}
+                        </td>
+                        <td>{new Date(report.submitted_at).toLocaleDateString()}</td>
+                        <td>
+                          <button onClick={() => handleOpenReport(report)} className="review-btn">
+                            View
+                          </button>{" "}
+                          <button
+                            onClick={() => setReview({ id: report.id, feedback: report.feedback || "" })}
+                            className="review-btn"
+                          >
+                            {report.status === "reviewed" ? "Edit Review" : "Review"}
+                          </button>
+                        </td>
+                      </tr>
+                      {review?.id === report.id && (
+                        <tr>
+                          <td colSpan="6">
+                            <form onSubmit={submitReview} className="review-form">
+                              <textarea
+                                value={review.feedback}
+                                onChange={(e) => setReview({ ...review, feedback: e.target.value })}
+                                placeholder={`Write your feedback for ${report.student_name}`}
+                                rows="4"
+                                autoFocus
+                                required
+                              />
+                              <div>
+                                <button type="submit" className="review-btn" disabled={!review.feedback.trim()}>
+                                  Save Review
+                                </button>{" "}
+                                <button type="button" className="review-btn" onClick={() => setReview(null)}>
+                                  Close
+                                </button>
+                              </div>
+                            </form>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "availability" && (
+          <div className="overview-section">
+            <h2>My Availability</h2>
+
+            <div className="info-card">
+              <h3>Add Free Time</h3>
+              <p>
+                Enter when you are free, between 9:00 AM and 6:00 PM. It is divided into short
+                meetings automatically, and repeats every week.
+              </p>
               <form onSubmit={handleAddSlot} className="add-slot">
                 <select
                   value={availabilityForm.day}
@@ -233,12 +424,16 @@ export default function MentorDashboard() {
                 </select>
                 <input
                   type="time"
+                  min="09:00"
+                  max="18:00"
                   value={availabilityForm.start_time}
                   onChange={(e) => setAvailabilityForm({ ...availabilityForm, start_time: e.target.value })}
                   required
                 />
                 <input
                   type="time"
+                  min="09:00"
+                  max="18:00"
                   value={availabilityForm.end_time}
                   onChange={(e) => setAvailabilityForm({ ...availabilityForm, end_time: e.target.value })}
                   required
@@ -249,39 +444,55 @@ export default function MentorDashboard() {
                   value={availabilityForm.location}
                   onChange={(e) => setAvailabilityForm({ ...availabilityForm, location: e.target.value })}
                 />
-                <button type="submit">Add Slot</button>
+                <select
+                  value={availabilityForm.slot_minutes}
+                  onChange={(e) => setAvailabilityForm({ ...availabilityForm, slot_minutes: e.target.value })}
+                >
+                  <option value="20">20 min each</option>
+                  <option value="15">15 min each</option>
+                </select>
+                <button type="submit" disabled={slots.length >= stats.totalSlots}>Add Slots</button>
               </form>
+              {newSlots.length > 0 && (
+                <p>
+                  <strong>This adds {newSlots.length} slot{newSlots.length > 1 ? "s" : ""}:</strong> {newSlots.join(", ")}
+                </p>
+              )}
             </div>
 
             <div className="info-card">
-              <h3>Reports</h3>
-              {reports.length === 0 ? (
-                <p className="empty">No reports submitted yet</p>
+              <h3>My Time Slots ({slots.length} / {stats.totalSlots})</h3>
+              {slots.length === 0 ? (
+                <p className="empty">You have not added any time slots yet</p>
               ) : (
                 <table className="reports-table">
                   <thead>
                     <tr>
-                      <th>Title</th>
-                      <th>Type</th>
+                      <th>Day</th>
+                      <th>Time</th>
+                      <th>Location</th>
                       <th>Status</th>
-                      <th>Submitted</th>
+                      <th>Booked By</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {reports.map((report) => (
-                      <tr key={report.id}>
-                        <td>{report.title}</td>
-                        <td>{report.type}</td>
-                        <td>{report.status}</td>
-                        <td>{new Date(report.submitted_at).toLocaleDateString()}</td>
+                    {slots.map((slot) => (
+                      <tr key={slot.id}>
+                        <td>{slot.day}</td>
+                        <td>{formatTime(slot.start_time)} - {formatTime(slot.end_time)}</td>
+                        <td>{slot.location || "-"}</td>
+                        <td><span className={`slot-${slot.status}`}>{slot.status}</span></td>
                         <td>
-                          <button
-                            onClick={() => handleUpdateReport(report.id, "reviewed", "Reviewed")}
-                            className="review-btn"
-                          >
-                            Review
-                          </button>
+                          {slot.meeting_id ? <>{slot.student_name}<br /><small>{formatDate(slot.meeting_date)}</small></> : "-"}
+                        </td>
+                        <td>
+                          {slot.status === "free" && (
+                            <button onClick={() => handleDeleteSlot(slot.id)} className="review-btn">Remove</button>
+                          )}
+                          {slot.meeting_id && (
+                            <button onClick={() => handleCancelMeeting(slot.meeting_id)} className="review-btn">Cancel</button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -299,7 +510,7 @@ export default function MentorDashboard() {
             <div className="stats-card">
               <h3>Current Statistics</h3>
               <p><strong>Students Assigned:</strong> {stats.studentsCount}</p>
-              <p><strong>Slots Remaining:</strong> {stats.remainingSlots} out of {stats.totalSlots}</p>
+              <p><strong>Projects:</strong> {stats.activeProjects} out of {stats.maxProjects}</p>
             </div>
 
             {projects.length === 0 ? (
@@ -309,8 +520,16 @@ export default function MentorDashboard() {
                 {projects.map((project) => (
                   <div key={project.id} className="project-card">
                     <h3>{project.title}</h3>
+                    <p>
+                      <strong>Student:</strong> {project.student_name}
+                      {project.student_registrationno && ` (${project.student_registrationno})`}
+                    </p>
+                    <p><strong>Email:</strong> {project.student_email}</p>
+                    {project.student_semester && (
+                      <p><strong>Semester / Section:</strong> {project.student_semester} / {project.student_section || "-"}</p>
+                    )}
                     <p><strong>Status:</strong> <span className={`status-${project.status}`}>{project.status}</span></p>
-                    {project.description && <p><strong>Description:</strong> {project.description}</p>}
+                    {project.description && <p className="long-text"><strong>Description:</strong> {project.description}</p>}
                     {project.objectives && <p><strong>Objectives:</strong> {project.objectives}</p>}
                     {project.timeline && <p><strong>Timeline:</strong> {project.timeline}</p>}
                     {project.resources && <p><strong>Resources:</strong> {project.resources}</p>}

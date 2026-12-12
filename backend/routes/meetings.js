@@ -1,21 +1,25 @@
 import express from 'express';
-import { query } from '../db.js';
+import { query, withTransaction } from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import {
   asyncHandler, HttpError, mentorUserIdFromSno, requireOwnMentorId,
   requireStudentAccess, buildUpdate, requireOneOf,
 } from '../utils/helpers.js';
+import { joinStudent, joinMentor, STUDENT_DETAILS, MENTOR_DETAILS } from '../utils/people.js';
+import { releaseSlotOf, requireFreeWeek } from '../utils/slots.js';
 
 const router = express.Router();
 
-const ORDER = "ORDER BY meeting_date DESC, meeting_time DESC";
+const SELECT_MEETINGS = `SELECT mt.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}
+  FROM meetings mt ${joinStudent("mt.student_id")} ${joinMentor("mt.mentor_id")}`;
+const ORDER = "ORDER BY mt.meeting_date DESC, mt.meeting_time DESC";
 
 // Get meetings for a student (a mentor only sees their own with that student)
 router.get('/student/:studentId', authenticateToken, asyncHandler(async (req, res) => {
   const studentId = requireStudentAccess(req);
   const isMentor = req.user.role === 'mentor';
   res.json(await query(
-    `SELECT * FROM meetings WHERE student_id = ? ${isMentor ? "AND mentor_id = ?" : ""} ${ORDER}`,
+    `${SELECT_MEETINGS} WHERE mt.student_id = ? ${isMentor ? "AND mt.mentor_id = ?" : ""} ${ORDER}`,
     isMentor ? [studentId, req.user.id] : [studentId]
   ));
 }));
@@ -23,7 +27,7 @@ router.get('/student/:studentId', authenticateToken, asyncHandler(async (req, re
 // Get meetings for a mentor (mentorId is the mentor's sno)
 router.get('/mentor/:mentorId', authenticateToken, asyncHandler(async (req, res) => {
   const mentorUserId = await requireOwnMentorId(req);
-  res.json(await query(`SELECT * FROM meetings WHERE mentor_id = ? ${ORDER}`, [mentorUserId]));
+  res.json(await query(`${SELECT_MEETINGS} WHERE mt.mentor_id = ? ${ORDER}`, [mentorUserId]));
 }));
 
 // Create new meeting. Students and mentors are always one of the two parties;
@@ -44,11 +48,18 @@ router.post('/', authenticateToken, asyncHandler(async (req, res) => {
     if (students.length === 0) throw new HttpError(404, "Student not found");
   }
 
-  const result = await query(
-    `INSERT INTO meetings (student_id, mentor_id, meeting_date, meeting_time, location, topic, notes, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
-    [studentUserId, mentorUserId, meeting_date, meeting_time, location || null, topic || null, notes || null]
-  );
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(meeting_date) || isNaN(new Date(meeting_date))) {
+    throw new HttpError(400, "meeting_date must be in YYYY-MM-DD format");
+  }
+
+  const result = await withTransaction(async (tx) => {
+    if (role === 'student') await requireFreeWeek(tx, userId, meeting_date);
+    return tx(
+      `INSERT INTO meetings (student_id, mentor_id, meeting_date, meeting_time, location, topic, notes, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
+      [studentUserId, mentorUserId, meeting_date, meeting_time, location || null, topic || null, notes || null]
+    );
+  });
   res.status(201).json({ id: result.insertId, message: "Meeting created successfully" });
 }));
 
@@ -58,28 +69,42 @@ const ownership = (user) =>
     ? { clause: "", params: [] }
     : { clause: "AND (student_id = ? OR mentor_id = ?)", params: [user.id, user.id] };
 
-// Update meeting
+// Update meeting. Students can only cancel it or change the topic and notes.
 router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
-  const { sets, params } = buildUpdate(req.body, ['meeting_date', 'meeting_time', 'location', 'topic', 'notes', 'status']);
+  const { sets, params } = buildUpdate(
+    req.body,
+    req.user.role === 'student'
+      ? ['topic', 'notes', 'status']
+      : ['meeting_date', 'meeting_time', 'location', 'topic', 'notes', 'status']
+  );
   if (sets.length === 0) throw new HttpError(400, "No fields to update");
   if (req.body.status !== undefined) {
-    requireOneOf(req.body.status, ['scheduled', 'completed', 'cancelled'], "status");
+    requireOneOf(
+      req.body.status,
+      req.user.role === 'student' ? ['cancelled'] : ['scheduled', 'completed', 'cancelled'],
+      "status"
+    );
   }
 
   const own = ownership(req.user);
-  const result = await query(
-    `UPDATE meetings SET ${sets.join(', ')} WHERE id = ? ${own.clause}`,
-    [...params, req.params.id, ...own.params]
-  );
-  if (result.affectedRows === 0) throw new HttpError(404, "Meeting not found or access denied");
+  await withTransaction(async (tx) => {
+    const [meeting] = await tx(`SELECT id FROM meetings WHERE id = ? ${own.clause} FOR UPDATE`, [req.params.id, ...own.params]);
+    if (!meeting) throw new HttpError(404, "Meeting not found or access denied");
+    if (req.body.status === 'cancelled') await releaseSlotOf(tx, meeting.id);
+    await tx(`UPDATE meetings SET ${sets.join(', ')} WHERE id = ?`, [...params, meeting.id]);
+  });
   res.json({ message: "Meeting updated successfully" });
 }));
 
 // Delete meeting
 router.delete('/:id', authenticateToken, asyncHandler(async (req, res) => {
   const own = ownership(req.user);
-  const result = await query(`DELETE FROM meetings WHERE id = ? ${own.clause}`, [req.params.id, ...own.params]);
-  if (result.affectedRows === 0) throw new HttpError(404, "Meeting not found or access denied");
+  await withTransaction(async (tx) => {
+    const [meeting] = await tx(`SELECT id FROM meetings WHERE id = ? ${own.clause} FOR UPDATE`, [req.params.id, ...own.params]);
+    if (!meeting) throw new HttpError(404, "Meeting not found or access denied");
+    await releaseSlotOf(tx, meeting.id);
+    await tx("DELETE FROM meetings WHERE id = ?", [meeting.id]);
+  });
   res.json({ message: "Meeting deleted successfully" });
 }));
 
