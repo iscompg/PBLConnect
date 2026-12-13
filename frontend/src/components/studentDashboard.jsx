@@ -400,7 +400,10 @@ export default function StudentDashboard() {
                     showSuccess("Report uploaded successfully!");
                     loadReports();
                   }}
-                  onError={showError}
+                  onError={(message) => {
+                    showError(message);
+                    loadReports(); // a classmate may have uploaded something
+                  }}
                 />
               </div>
             </div>
@@ -435,7 +438,7 @@ export default function StudentDashboard() {
                         <td><Signatures report={r} /></td>
                         <td className="report-actions">
                           <button onClick={() => handleOpenReport(r)} className="review-btn">View</button>
-                          {r.student_id === Number(userId) && r.status === "submitted" && !r.hod_signed_at && !r.is_archived && (
+                          {r.student_id === Number(userId) && r.status === "submitted" && !r.mentor_signed_at && !r.hod_signed_at && !r.is_archived && (
                             <button onClick={() => removeReport(r)} className="review-btn">Remove</button>
                           )}
                         </td>

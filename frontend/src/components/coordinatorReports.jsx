@@ -5,11 +5,12 @@ import signReport from "../utils/signReport";
 import Signatures from "./signatures";
 import usePages from "./coordinatorPages";
 import { PBL_SEMESTERS, semesterLabel } from "../utils/semesters";
-import { reportLabel, waitsForHod } from "../utils/reports";
+import { reportLabel, waitsForHod, waitsForMentor } from "../utils/reports";
 
 const VIEWS = {
   all: { label: "All", test: () => true },
   sign: { label: "Waiting for my signature", test: waitsForHod },
+  mentor: { label: "Waiting for mentor", test: waitsForMentor },
   current: { label: "This semester", test: (r) => !r.is_archived },
   archive: { label: "Archive", test: (r) => Boolean(r.is_archived) }
 };

@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
-import openReport from "../utils/openReport";
-import { reportLabel } from "../utils/reports";
-import Signatures from "./signatures";
+import { waitsForMentor } from "../utils/reports";
+import MentorReports from "./mentorReports";
 import { bookingWeek, divideTime, formatDate, formatTime, upcomingMeetings, weekName } from "../utils/meetings";
 import "./mentorDashboard.css";
 
@@ -18,8 +17,6 @@ export default function MentorDashboard() {
 
   // Overview tab state
   const [reports, setReports] = useState([]);
-  const [reportDay, setReportDay] = useState("");
-  const [review, setReview] = useState(null); // { id, feedback } of the report being reviewed
   const [availabilityForm, setAvailabilityForm] = useState({
     slot_date: "",
     start_time: "",
@@ -38,6 +35,7 @@ export default function MentorDashboard() {
   const [slots, setSlots] = useState([]);
   const [meetings, setMeetings] = useState([]);
   const upcoming = upcomingMeetings(meetings);
+  const toCheck = reports.filter(waitsForMentor).length;
   const week = bookingWeek(); // the dates free time can be added for
   const newSlots = divideTime(availabilityForm.start_time, availabilityForm.end_time, Number(availabilityForm.slot_minutes));
 
@@ -59,13 +57,8 @@ export default function MentorDashboard() {
         headers: { Authorization: `Bearer ${token}` }
       });
       setMentor(res.data);
-      setReportDay(res.data.report_day || "");
 
-      // Load reports
-      const reportsRes = await api.get("/reports", {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setReports(reportsRes.data);
+      await loadReports();
 
       // Load projects
       const mentorSno = res.data.sno;
@@ -93,10 +86,9 @@ export default function MentorDashboard() {
     }
   };
 
-  const submitReview = async (e) => {
-    e.preventDefault();
-    const saved = await handleUpdateReport(review.id, "reviewed", review.feedback.trim());
-    if (saved) setReview(null); // on an error, keep what the mentor typed
+  const loadReports = async () => {
+    const res = await api.get("/reports");
+    setReports(res.data);
   };
 
   const loadSchedule = async (mentorSno) => {
@@ -136,12 +128,9 @@ export default function MentorDashboard() {
     }
   };
 
-  const handleOpenReport = async (report) => {
-    try {
-      await openReport(report);
-    } catch (err) {
-      showError("Could not open this report");
-    }
+  const showSuccess = (message) => {
+    setSuccess(message);
+    setTimeout(() => setSuccess(""), 3000);
   };
 
   const handleAddSlot = async (e) => {
@@ -157,37 +146,6 @@ export default function MentorDashboard() {
     } catch (err) {
       setError(err.response?.data?.error || "Failed to add slot");
       setTimeout(() => setError(""), 3000);
-    }
-  };
-
-  const saveReportDay = async (date) => {
-    try {
-      await api.put("/mentors/report-day", { date: date || null });
-      setMentor((current) => ({ ...current, report_day: date || null }));
-      setReportDay(date);
-      setSuccess(date ? "Your students can submit all their progress reports on that day" : "Date removed");
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) {
-      showError(err.response?.data?.error || "Could not save the date");
-    }
-  };
-
-  const handleUpdateReport = async (reportId, status, feedback) => {
-    try {
-      await api.put(`/reports/${reportId}`, {
-        status,
-        feedback
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setSuccess("Report updated successfully!");
-      loadData();
-      setTimeout(() => setSuccess(""), 3000);
-      return true;
-    } catch (err) {
-      setError(err.response?.data?.error || "Failed to update report");
-      setTimeout(() => setError(""), 3000);
-      return false;
     }
   };
 
@@ -270,6 +228,12 @@ export default function MentorDashboard() {
           onClick={() => setActiveTab("availability")}
         >
           Availability
+        </button>
+        <button
+          className={activeTab === "reports" ? "active" : ""}
+          onClick={() => setActiveTab("reports")}
+        >
+          Reports{toCheck > 0 && ` (${toCheck})`}
         </button>
         <button
           className={activeTab === "projects" ? "active" : ""}
@@ -366,100 +330,28 @@ export default function MentorDashboard() {
 
             <div className="info-card">
               <h3>Reports</h3>
-              <form
-                className="report-day"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  saveReportDay(reportDay);
-                }}
-              >
-                <label>
-                  Day for submitting all progress reports together:{" "}
-                  <input type="date" value={reportDay} onChange={(e) => setReportDay(e.target.value)} required />
-                </label>{" "}
-                <button type="submit" className="review-btn" disabled={!reportDay || reportDay === mentor.report_day}>Save</button>{" "}
-                {mentor.report_day && (
-                  <button type="button" className="review-btn" onClick={() => saveReportDay("")}>Remove</button>
-                )}
-                <p className="feedback-text">
-                  On other days, students have to wait a week between two weekly progress reports.
-                </p>
-              </form>
-              {reports.length === 0 ? (
-                <p className="empty">No reports submitted yet</p>
-              ) : (
-                <table className="reports-table">
-                  <thead>
-                    <tr>
-                      <th>Title</th>
-                      <th>Student</th>
-                      <th>Semester</th>
-                      <th>Report</th>
-                      <th>Status</th>
-                      <th>Submitted</th>
-                      <th>Signatures</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {reports.map((report) => (
-                      <React.Fragment key={report.id}>
-                      <tr>
-                        <td>{report.title}</td>
-                        <td>{(report.student_signatures || []).map((s) => s.name).join(", ") || report.student_name}</td>
-                        <td>{report.semester || "-"}</td>
-                        <td>{reportLabel(report)}</td>
-                        <td>
-                          {report.status}
-                          {report.feedback && <div className="feedback-text">{report.feedback}</div>}
-                        </td>
-                        <td>{new Date(report.submitted_at).toLocaleDateString()}</td>
-                        <td><Signatures report={report} /></td>
-                        <td>
-                          <button onClick={() => handleOpenReport(report)} className="review-btn">
-                            View
-                          </button>{" "}
-                          {!report.hod_signed_at && (
-                            <button
-                              onClick={() => setReview({ id: report.id, feedback: report.feedback || "" })}
-                              className="review-btn"
-                            >
-                              {report.status === "reviewed" ? "Edit Review" : "Review"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                      {review?.id === report.id && (
-                        <tr>
-                          <td colSpan="8">
-                            <form onSubmit={submitReview} className="review-form">
-                              <textarea
-                                value={review.feedback}
-                                onChange={(e) => setReview({ ...review, feedback: e.target.value })}
-                                placeholder={`Write your feedback for ${report.student_name}`}
-                                rows="4"
-                                autoFocus
-                                required
-                              />
-                              <div>
-                                <button type="submit" className="review-btn" disabled={!review.feedback.trim()}>
-                                  Save Review
-                                </button>{" "}
-                                <button type="button" className="review-btn" onClick={() => setReview(null)}>
-                                  Close
-                                </button>
-                              </div>
-                            </form>
-                          </td>
-                        </tr>
-                      )}
-                      </React.Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+              <p>
+                {toCheck === 0 ? "No reports are waiting for you." : `${toCheck} report${toCheck > 1 ? "s" : ""} waiting for you to check.`}
+              </p>
+              <button type="button" className="review-btn" onClick={() => setActiveTab("reports")}>Open Reports</button>
             </div>
           </div>
+        )}
+
+        {activeTab === "reports" && (
+          <MentorReports
+            reports={reports}
+            finalFrom={mentor.report_day}
+            onChanged={(message) => {
+              showSuccess(message);
+              loadReports();
+            }}
+            onPeriodChanged={(message, date) => {
+              showSuccess(message);
+              setMentor((current) => ({ ...current, report_day: date }));
+            }}
+            onError={showError}
+          />
         )}
 
         {activeTab === "availability" && (

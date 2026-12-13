@@ -410,3 +410,7 @@
     grid-template-columns: 1fr;
   }
 }
+
+.report-rule.report-refused {
+  color: #b3261e;
+}

@@ -4,7 +4,7 @@ export const MAX_GROUP = 3; // students per project, including the one who sends
 
 // Reports per project and semester, besides one final report
 export const PROGRESS_REPORTS = 8;
-export const DAYS_BETWEEN_REPORTS = 7;
+export const FINAL_REPORT_DAYS = 14; // from the day the mentor opens final reports
 
 // A mentor's free time is divided into meetings of this many minutes
 export const SLOT_MINUTES = [20, 15]; // the first one is the default

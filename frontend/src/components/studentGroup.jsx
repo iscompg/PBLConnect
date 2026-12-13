@@ -61,7 +61,7 @@ export default function StudentGroup({ project, userId, onChanged, onError }) {
         </form>
       )}
       <p className="report-rule">
-        Up to {MAX_GROUP} students from the same semester. Everyone in the group signs every report on paper. Once someone has joined, they can't leave or be removed, so invite the right classmates.
+        Up to {MAX_GROUP} students from the same semester. Everyone in the group puts their signature in every report. Once someone has joined, they can't leave or be removed, so invite the right classmates.
       </p>
     </div>
   );

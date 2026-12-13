@@ -64,8 +64,9 @@ router.delete("/specializations", authenticateToken, authorizeRole(["mentor"]), 
   return left;
 }));
 
-// The day this mentor's students may hand in several progress reports at once (null: no such day)
-router.put("/report-day", authenticateToken, authorizeRole(["mentor"]), asyncHandler(async (req, res) => {
+// Opens final reports for this mentor's students from a date on, for
+// FINAL_REPORT_DAYS, or closes them (null). Stored in aiml_mentors.report_day.
+router.put("/final-period", authenticateToken, authorizeRole(["mentor"]), asyncHandler(async (req, res) => {
   const date = req.body.date || null;
   if (date !== null) {
     const time = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : NaN;
@@ -79,7 +80,7 @@ router.put("/report-day", authenticateToken, authorizeRole(["mentor"]), asyncHan
     [date, req.user.id]
   );
   if (result.affectedRows === 0) throw new HttpError(404, "Mentor not found");
-  res.json({ report_day: date });
+  res.json({ final_from: date });
 }));
 
 // Get mentor statistics (students count, slots remaining)

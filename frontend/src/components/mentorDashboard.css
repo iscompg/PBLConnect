@@ -358,11 +358,11 @@
   border: 2px solid #e63946;
 }
 
-.report-day {
+.final-period {
   margin-bottom: 20px;
 }
 
-.report-day input {
+.final-period input {
   padding: 6px 10px;
   border: 1px solid #ff7b00;
   border-radius: 8px;
@@ -522,5 +522,87 @@
   .reports-table th,
   .reports-table td {
     padding: 8px;
+  }
+}
+
+/* REPORTS BY SEMESTER AND PROJECT */
+.report-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.report-filters input[type="search"] {
+  flex: 1;
+  min-width: 200px;
+}
+
+.report-filters input[type="search"],
+.report-filters select {
+  padding: 10px;
+  border: 2px solid #ff7b00;
+  border-radius: 10px;
+  background: white;
+  font: inherit;
+}
+
+.semester-title {
+  margin: 28px 0 12px;
+  color: #ff7b00;
+}
+
+.project-reports {
+  margin-bottom: 16px;
+}
+
+.project-reports summary {
+  cursor: pointer;
+}
+
+.project-reports summary > * {
+  margin-right: 16px;
+}
+
+.project-reports ul {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.to-check {
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: #ff7b00;
+  color: white;
+  font-weight: 600;
+}
+
+.mentor-report {
+  padding: 14px 0;
+  border-top: 1px solid #ffe3c4;
+}
+
+.mentor-report-head {
+  display: grid;
+  grid-template-columns: 1.3fr 1.3fr 1fr;
+  gap: 16px;
+}
+
+.mentor-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff3e0;
+}
+
+@media (max-width: 768px) {
+  .mentor-report-head {
+    grid-template-columns: 1fr;
   }
 }

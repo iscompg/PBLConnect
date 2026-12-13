@@ -1,26 +1,26 @@
 import { groupIds } from "./groups.js";
-import { DAYS_BETWEEN_REPORTS, PROGRESS_REPORTS } from "./limits.js";
+import { FINAL_REPORT_DAYS, PROGRESS_REPORTS } from "./limits.js";
 
 // What a project's group has handed in this semester and what may come next
 export const reportPlan = async (run, project, semester) => {
   const group = await groupIds(run, project);
-  const reports = await run(
-    `SELECT r.type, r.week FROM reports r
+  const uploaded = await run(
+    `SELECT r.id, r.type, r.week, r.file_path, r.mentor_signed_by IS NOT NULL AND r.mentor_signed_at IS NULL AS is_refused FROM reports r
      WHERE r.semester = ? AND r.type IN ('progress', 'final') AND (r.student_id IN (?)
        OR EXISTS (SELECT 1 FROM report_signatures s WHERE s.report_id = r.id AND s.student_id IN (?)))`,
     [semester, group, group]
   );
-  // Dates are compared in MySQL, which also writes submitted_at
-  const [dates] = await run(
-    `SELECT DATE_FORMAT(next_day, '%Y-%m-%d') AS next_day, COALESCE(next_day <= CURDATE(), 1) AS waited,
-       DATE_FORMAT(report_day, '%Y-%m-%d') AS report_day, COALESCE(report_day = CURDATE(), 0) AS is_report_day
-     FROM (SELECT
-       (SELECT DATE(MAX(r.submitted_at)) + INTERVAL ? DAY FROM reports r
-        WHERE r.semester = ? AND r.type = 'progress' AND (r.student_id IN (?)
-          OR EXISTS (SELECT 1 FROM report_signatures s WHERE s.report_id = r.id AND s.student_id IN (?)))) AS next_day,
-       (SELECT IF(m.report_day >= CURDATE(), m.report_day, NULL) FROM users u JOIN aiml_mentors m ON m.Email = u.email
-        WHERE u.id = ?) AS report_day) AS d`,
-    [DAYS_BETWEEN_REPORTS, semester, group, group, project.mentor_id]
+  // The mentor said that their signature is missing: to be uploaded again
+  const refused = uploaded.filter((r) => r.is_refused);
+  const reports = uploaded.filter((r) => !r.is_refused);
+
+  // The mentor chooses the first day for final reports. They end FINAL_REPORT_DAYS later.
+  const [period] = await run(
+    `SELECT m.report_day AS final_from, DATE_FORMAT(m.report_day + INTERVAL ? DAY, '%Y-%m-%d') AS final_until,
+       m.report_day <= CURDATE() AS has_started
+     FROM users u JOIN aiml_mentors m ON m.Email = u.email
+     WHERE u.id = ? AND m.report_day + INTERVAL ? DAY >= CURDATE()`,
+    [FINAL_REPORT_DAYS, project.mentor_id, FINAL_REPORT_DAYS]
   );
 
   const weeks = reports.filter((r) => r.type === "progress").map((r) => r.week);
@@ -32,10 +32,12 @@ export const reportPlan = async (run, project, semester) => {
     total: PROGRESS_REPORTS,
     weeks_done: allWeeks.filter((week) => weeks.includes(week)),
     next_week: nextWeek,
-    next_day: dates.next_day, // the first day the next progress report is allowed
-    report_day: dates.report_day, // the mentor's day for handing in everything together
-    can_progress: nextWeek !== null && Boolean(dates.waited || dates.is_report_day),
+    refused: refused.map(({ id, type, week, file_path }) => ({ id, type, week, file_path })),
+    can_progress: nextWeek !== null,
+    final_from: period?.final_from ?? null, // empty while the mentor has not opened final reports
+    final_until: period?.final_until ?? null,
     final_done: finalDone,
-    can_final: !finalDone && nextWeek === null, // only after all progress reports
+    // Only after all progress reports, and while the mentor accepts final reports
+    can_final: !finalDone && nextWeek === null && Boolean(period?.has_started),
   };
 };
