@@ -26,6 +26,7 @@ export const reportPlan = async (run, project, semester) => {
   const weeks = reports.filter((r) => r.type === "progress").map((r) => r.week);
   const allWeeks = Array.from({ length: PROGRESS_REPORTS }, (_, i) => i + 1);
   const nextWeek = allWeeks.find((week) => !weeks.includes(week)) ?? null;
+  const finalDone = reports.some((r) => r.type === "final");
   return {
     group,
     total: PROGRESS_REPORTS,
@@ -34,6 +35,7 @@ export const reportPlan = async (run, project, semester) => {
     next_day: dates.next_day, // the first day the next progress report is allowed
     report_day: dates.report_day, // the mentor's day for handing in everything together
     can_progress: nextWeek !== null && Boolean(dates.waited || dates.is_report_day),
-    final_done: reports.some((r) => r.type === "final"),
+    final_done: finalDone,
+    can_final: !finalDone && nextWeek === null, // only after all progress reports
   };
 };

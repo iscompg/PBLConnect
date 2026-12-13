@@ -144,6 +144,16 @@ body:has(.coordinator-dashboard) {
   color: #14663d;
 }
 
+.coordinator-dashboard .coord-notice.due {
+  background: #fff0d0;
+  color: #835400;
+}
+
+.coordinator-dashboard .coord-notice .coord-link {
+  color: var(--orange-dark);
+  font-size: inherit;
+}
+
 .coordinator-dashboard .coord-notice.error {
   background: #fbdfe1;
   color: #9d1f2a;

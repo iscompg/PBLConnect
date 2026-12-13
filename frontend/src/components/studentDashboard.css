@@ -242,6 +242,39 @@
   transform: none;
 }
 
+.slot-days {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.slot-days button {
+  padding: 10px 4px;
+  border: 2px solid #ff7b00;
+  border-radius: 10px;
+  background: white;
+  color: #333;
+  font: inherit;
+  cursor: pointer;
+}
+
+.slot-days button strong,
+.slot-days button small {
+  display: block;
+}
+
+.slot-days button.active {
+  background: #ff7b00;
+  color: white;
+}
+
+.slot-days button:disabled {
+  border-color: #ffe3c4;
+  color: #777;
+  cursor: not-allowed;
+}
+
 .report-progress,
 .report-rule {
   margin: 0;

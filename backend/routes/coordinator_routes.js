@@ -6,7 +6,7 @@ import { asyncHandler, HttpError } from "../utils/helpers.js";
 import { deleteBatch, listBatches } from "../utils/batches.js";
 import { GROUP_MEMBERS } from "../utils/groups.js";
 import { removeUpload } from "../utils/uploads.js";
-import { semesterCounts, startNewSemester } from "../utils/semester.js";
+import { semesterCalendar, semesterCounts, startNewSemester } from "../utils/semester.js";
 
 const router = express.Router();
 
@@ -123,9 +123,9 @@ router.get("/stats", authenticateToken, authorizeRole(["coordinator"]), (req, re
   });
 });
 
-// How many students are in each semester
+// How many students are in each semester, and who changes semester when
 router.get("/semester", authenticateToken, authorizeRole(["coordinator"]), asyncHandler(async (req, res) => {
-  res.json(await semesterCounts(query));
+  res.json({ counts: await semesterCounts(query), ...semesterCalendar() });
 }));
 
 // Start a new semester. The body must contain the counts the coordinator saw,

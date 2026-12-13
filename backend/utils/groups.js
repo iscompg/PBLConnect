@@ -4,6 +4,23 @@
 export const IN_GROUP = `(p.student_id = ? OR EXISTS (
   SELECT 1 FROM project_members g WHERE g.project_id = p.id AND g.student_id = ? AND g.status = 'accepted'))`;
 
+// SQL condition: this student is in the same group as the one who booked meeting mt. Takes the users.id twice.
+export const SHARES_MEETING = `EXISTS (
+  SELECT 1 FROM projects p WHERE p.mentor_id = mt.mentor_id AND p.status IN ('active', 'completed') AND ${IN_GROUP}
+    AND (p.student_id = mt.student_id OR EXISTS (
+      SELECT 1 FROM project_members b WHERE b.project_id = p.id AND b.student_id = mt.student_id AND b.status = 'accepted')))`;
+
+// SQL column: the names of everyone meeting mt is for (null once the project is closed)
+export const MEETING_GROUP = `(
+  SELECT GROUP_CONCAT(COALESCE(ps.studentname, pu.user_name) ORDER BY pu.id SEPARATOR ', ')
+  FROM projects p
+  JOIN users pu ON pu.id = p.student_id OR pu.id IN (
+    SELECT g.student_id FROM project_members g WHERE g.project_id = p.id AND g.status = 'accepted')
+  LEFT JOIN aiml_students ps ON ps.Email = pu.email
+  WHERE p.mentor_id = mt.mentor_id AND p.status = 'active' AND (p.student_id = mt.student_id OR EXISTS (
+    SELECT 1 FROM project_members b WHERE b.project_id = p.id AND b.student_id = mt.student_id AND b.status = 'accepted'))
+) AS group_names`;
+
 // SQL column: the invited and accepted classmates of project p as a list (null if none)
 export const GROUP_MEMBERS = `(
   SELECT JSON_ARRAYAGG(JSON_OBJECT('student_id', g.student_id, 'name', COALESCE(gs.studentname, gu.user_name),

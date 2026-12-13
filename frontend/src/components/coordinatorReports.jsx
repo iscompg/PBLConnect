@@ -5,13 +5,11 @@ import signReport from "../utils/signReport";
 import Signatures from "./signatures";
 import usePages from "./coordinatorPages";
 import { PBL_SEMESTERS, semesterLabel } from "../utils/semesters";
-import { reportLabel, waitsForHod, waitsForMentor, waitsForStudents } from "../utils/reports";
+import { reportLabel, waitsForHod } from "../utils/reports";
 
 const VIEWS = {
   all: { label: "All", test: () => true },
   sign: { label: "Waiting for my signature", test: waitsForHod },
-  mentor: { label: "Waiting for mentor", test: waitsForMentor },
-  students: { label: "Waiting for students", test: waitsForStudents },
   current: { label: "This semester", test: (r) => !r.is_archived },
   archive: { label: "Archive", test: (r) => Boolean(r.is_archived) }
 };
@@ -70,7 +68,7 @@ export default function CoordinatorReports({ reports, startView, onChanged, onEr
     <section className="coord-card">
       {newName === null ? (
         <p className="coord-sign-name">
-          You sign as <strong>{myName}</strong> (HOD).{" "}
+          You sign as <strong>{myName}</strong> (HOD). When there is a new HOD, change the name here. Reports that are already signed keep the old name.{" "}
           <button className="coord-link" onClick={() => setNewName(myName)}>Change name</button>
         </p>
       ) : (

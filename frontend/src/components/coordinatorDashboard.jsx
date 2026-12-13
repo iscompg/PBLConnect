@@ -8,7 +8,7 @@ import CoordinatorReports from "./coordinatorReports";
 import CoordinatorSemester from "./coordinatorSemester";
 import CoordinatorBatches from "./coordinatorBatches";
 import { waitsForHod } from "../utils/reports";
-import { ARCHIVED, PBL_SEMESTERS, semesterLabel } from "../utils/semesters";
+import { ARCHIVED, isSemesterDue, PBL_SEMESTERS, semesterLabel } from "../utils/semesters";
 
 const TABS = ["overview", "students", "mentors", "projects", "reports", "semester"];
 
@@ -23,7 +23,7 @@ export default function CoordinatorDashboard() {
   const [projects, setProjects] = useState([]);
   const [reports, setReports] = useState([]);
   const [reportView, setReportView] = useState("");
-  const [semesters, setSemesters] = useState([]);
+  const [semesters, setSemesters] = useState({ counts: [], now: [], next: [], next_date: "" });
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null); // { type: "success" | "error", text }
 
@@ -112,6 +112,12 @@ export default function CoordinatorDashboard() {
 
         {activeTab === "overview" && (
           <>
+            {isSemesterDue(semesters) && (
+              <div className="coord-notice due">
+                <span>It is time to start the new semester.</span>
+                <button className="coord-link" onClick={() => openTab("semester")}>Open Semester</button>
+              </div>
+            )}
             <div className="coord-stats">
               <button className="coord-stat" onClick={() => openTab("students")}>
                 <span>Current students</span>

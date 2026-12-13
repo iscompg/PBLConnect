@@ -10,6 +10,9 @@ import { PBL_SEMESTERS } from "../utils/semester.js";
 const ACCOUNTS = [
   { email: "test.student1@example.com", name: "Test Student 1", role: "student", sno: 9001 },
   { email: "test.student2@example.com", name: "Test Student 2", role: "student", sno: 9002 },
+  { email: "test.student3@example.com", name: "Test Student 3", role: "student", sno: 9003 },
+  { email: "test.student4@example.com", name: "Test Student 4", role: "student", sno: 9004 },
+  { email: "test.student5@example.com", name: "Test Student 5", role: "student", sno: 9005 },
   { email: "test.mentor1@example.com", name: "Test Mentor 1", role: "mentor", sno: 9001 },
   { email: "test.mentor2@example.com", name: "Test Mentor 2", role: "mentor", sno: 9002 },
 ];

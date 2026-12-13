@@ -236,7 +236,7 @@ export default function CoordinatorPeople({ kind, people, semester, onSemesterCh
                     <>
                       <td>{p.designation || "-"}</td>
                       <td>{p.specialization || "-"}</td>
-                      <td>{p.active_projects} / 7</td>
+                      <td>{p.active_projects}</td>
                     </>
                   )}
                   <td>

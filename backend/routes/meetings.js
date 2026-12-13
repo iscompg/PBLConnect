@@ -6,21 +6,22 @@ import {
   requireStudentAccess, buildUpdate, requireOneOf,
 } from '../utils/helpers.js';
 import { joinStudent, joinMentor, STUDENT_DETAILS, MENTOR_DETAILS } from '../utils/people.js';
-import { releaseSlotOf, requireFreeWeek } from '../utils/slots.js';
+import { MEETING_GROUP, SHARES_MEETING } from '../utils/groups.js';
+import { acceptedProjectOf, releaseSlotOf, requireCanBook, requireMentorHasTime, requireWorkday } from '../utils/slots.js';
 
 const router = express.Router();
 
-const SELECT_MEETINGS = `SELECT mt.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}
+const SELECT_MEETINGS = `SELECT mt.*, ${STUDENT_DETAILS}, ${MENTOR_DETAILS}, ${MEETING_GROUP}
   FROM meetings mt ${joinStudent("mt.student_id")} ${joinMentor("mt.mentor_id")}`;
 const ORDER = "ORDER BY mt.meeting_date DESC, mt.meeting_time DESC";
 
-// Get meetings for a student (a mentor only sees their own with that student)
+// Get meetings for a student, including those their group booked (a mentor only sees their own with that student)
 router.get('/student/:studentId', authenticateToken, asyncHandler(async (req, res) => {
   const studentId = requireStudentAccess(req);
   const isMentor = req.user.role === 'mentor';
   res.json(await query(
-    `${SELECT_MEETINGS} WHERE mt.student_id = ? ${isMentor ? "AND mt.mentor_id = ?" : ""} ${ORDER}`,
-    isMentor ? [studentId, req.user.id] : [studentId]
+    `${SELECT_MEETINGS} WHERE (mt.student_id = ? OR ${SHARES_MEETING}) ${isMentor ? "AND mt.mentor_id = ?" : ""} ${ORDER}`,
+    isMentor ? [studentId, studentId, studentId, req.user.id] : [studentId, studentId, studentId]
   ));
 }));
 
@@ -52,8 +53,12 @@ router.post('/', authenticateToken, asyncHandler(async (req, res) => {
     throw new HttpError(400, "meeting_date must be in YYYY-MM-DD format");
   }
 
+  requireWorkday(meeting_date);
+
+  const project = role === 'student' ? await acceptedProjectOf(userId) : null;
   const result = await withTransaction(async (tx) => {
-    if (role === 'student') await requireFreeWeek(tx, userId, meeting_date);
+    if (role === 'student') await requireCanBook(tx, userId, project, mentorUserId, meeting_date);
+    else await requireMentorHasTime(tx, mentorUserId, studentUserId, meeting_date);
     return tx(
       `INSERT INTO meetings (student_id, mentor_id, meeting_date, meeting_time, location, topic, notes, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled')`,
@@ -63,11 +68,12 @@ router.post('/', authenticateToken, asyncHandler(async (req, res) => {
   res.status(201).json({ id: result.insertId, message: "Meeting created successfully" });
 }));
 
-// Coordinators can change any meeting, everyone else only their own
+// Coordinators can change any meeting, everyone else only their own. A
+// group's meeting belongs to all of its students.
 const ownership = (user) =>
   user.role === 'coordinator'
     ? { clause: "", params: [] }
-    : { clause: "AND (student_id = ? OR mentor_id = ?)", params: [user.id, user.id] };
+    : { clause: `AND (mt.student_id = ? OR mt.mentor_id = ? OR ${SHARES_MEETING})`, params: [user.id, user.id, user.id, user.id] };
 
 // Update meeting. Students can only cancel it or change the topic and notes.
 router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
@@ -86,11 +92,19 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
     );
   }
 
+  if (req.body.meeting_date) requireWorkday(req.body.meeting_date);
+
   const own = ownership(req.user);
   await withTransaction(async (tx) => {
-    const [meeting] = await tx(`SELECT id FROM meetings WHERE id = ? ${own.clause} FOR UPDATE`, [req.params.id, ...own.params]);
+    const [meeting] = await tx(`SELECT mt.* FROM meetings mt WHERE mt.id = ? ${own.clause} FOR UPDATE`, [req.params.id, ...own.params]);
     if (!meeting) throw new HttpError(404, "Meeting not found or access denied");
-    if (req.body.status === 'cancelled') await releaseSlotOf(tx, meeting.id);
+    // Moving a meeting or bringing back a cancelled one needs room in that week
+    const changed = { ...meeting, ...req.body };
+    if (changed.meeting_date && changed.status !== 'cancelled' && (changed.meeting_date !== meeting.meeting_date || meeting.status === 'cancelled')) {
+      await requireMentorHasTime(tx, meeting.mentor_id, meeting.student_id, changed.meeting_date, meeting.id);
+    }
+    const isMoved = changed.meeting_date !== meeting.meeting_date || String(changed.meeting_time).slice(0, 5) !== String(meeting.meeting_time).slice(0, 5);
+    if (changed.status === 'cancelled' || isMoved) await releaseSlotOf(tx, meeting.id);
     await tx(`UPDATE meetings SET ${sets.join(', ')} WHERE id = ?`, [...params, meeting.id]);
   });
   res.json({ message: "Meeting updated successfully" });
@@ -100,7 +114,7 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
 router.delete('/:id', authenticateToken, asyncHandler(async (req, res) => {
   const own = ownership(req.user);
   await withTransaction(async (tx) => {
-    const [meeting] = await tx(`SELECT id FROM meetings WHERE id = ? ${own.clause} FOR UPDATE`, [req.params.id, ...own.params]);
+    const [meeting] = await tx(`SELECT mt.id FROM meetings mt WHERE mt.id = ? ${own.clause} FOR UPDATE`, [req.params.id, ...own.params]);
     if (!meeting) throw new HttpError(404, "Meeting not found or access denied");
     await releaseSlotOf(tx, meeting.id);
     await tx("DELETE FROM meetings WHERE id = ?", [meeting.id]);

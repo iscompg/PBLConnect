@@ -28,3 +28,19 @@ export const divideTime = (start, end, minutes) => {
   }
   return parts;
 };
+
+// The week that booking numbers are about: on Saturday and Sunday the next one
+export const weekName = () => ([0, 6].includes(new Date().getDay()) ? "next week" : "this week");
+
+// First and last date a mentor can give free time for: from today (or Monday,
+// at the weekend) to Friday, as "2026-12-14"
+export const bookingWeek = () => {
+  const now = new Date();
+  const day = now.getDay() || 7; // Sunday = 7
+  const inDays = (n) => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+    const pad = (x) => String(x).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  };
+  return day > 5 ? { first: inDays(8 - day), last: inDays(12 - day) } : { first: inDays(0), last: inDays(5 - day) };
+};

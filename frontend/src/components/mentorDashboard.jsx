@@ -2,10 +2,9 @@ import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
 import openReport from "../utils/openReport";
-import signReport from "../utils/signReport";
-import { reportLabel, waitsForMentor } from "../utils/reports";
+import { reportLabel } from "../utils/reports";
 import Signatures from "./signatures";
-import { divideTime, formatDate, formatTime, upcomingMeetings } from "../utils/meetings";
+import { bookingWeek, divideTime, formatDate, formatTime, upcomingMeetings, weekName } from "../utils/meetings";
 import "./mentorDashboard.css";
 
 export default function MentorDashboard() {
@@ -22,7 +21,7 @@ export default function MentorDashboard() {
   const [reportDay, setReportDay] = useState("");
   const [review, setReview] = useState(null); // { id, feedback } of the report being reviewed
   const [availabilityForm, setAvailabilityForm] = useState({
-    day: "",
+    slot_date: "",
     start_time: "",
     end_time: "",
     location: "",
@@ -32,13 +31,14 @@ export default function MentorDashboard() {
   // Projects tab state
   const [projects, setProjects] = useState([]);
   const [stats, setStats] = useState({
-    studentsCount: 0, activeProjects: 0, maxProjects: 7, bookedSlots: 0, remainingSlots: 7, totalSlots: 7
+    studentsCount: 0, activeProjects: 0, maxProjects: 7, bookedSlots: 0, totalSlots: 7, semesters: []
   });
 
   // Availability tab state
   const [slots, setSlots] = useState([]);
   const [meetings, setMeetings] = useState([]);
   const upcoming = upcomingMeetings(meetings);
+  const week = bookingWeek(); // the dates free time can be added for
   const newSlots = divideTime(availabilityForm.start_time, availabilityForm.end_time, Number(availabilityForm.slot_minutes));
 
   // Specializations tab: the one being typed
@@ -151,7 +151,7 @@ export default function MentorDashboard() {
         headers: { Authorization: `Bearer ${token}` }
       });
       setSuccess(res.data.message);
-      setAvailabilityForm({ ...availabilityForm, day: "", start_time: "", end_time: "", location: "" });
+      setAvailabilityForm({ ...availabilityForm, slot_date: "", start_time: "", end_time: "", location: "" });
       loadData();
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
@@ -169,20 +169,6 @@ export default function MentorDashboard() {
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
       showError(err.response?.data?.error || "Could not save the date");
-    }
-  };
-
-  const handleSignReport = async (report) => {
-    try {
-      const message = await signReport(report);
-      if (!message) return;
-      setReview(null);
-      setSuccess(message);
-      loadData();
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) {
-      setError(err.response?.data?.error || "Could not sign this report");
-      setTimeout(() => setError(""), 3000);
     }
   };
 
@@ -313,17 +299,37 @@ export default function MentorDashboard() {
                 </div>
                 <div className="stat-item">
                   <span className="stat-label">Projects:</span>
-                  <span className="stat-value">{stats.activeProjects} / {stats.maxProjects}</span>
+                  <span className="stat-value">{stats.activeProjects}</span>
                 </div>
                 <div className="stat-item">
                   <span className="stat-label">Time Slots Added:</span>
-                  <span className="stat-value">{slots.length} / {stats.totalSlots}</span>
+                  <span className="stat-value">{slots.length}</span>
                 </div>
                 <div className="stat-item">
-                  <span className="stat-label">Time Slots Booked:</span>
+                  <span className="stat-label">Meetings {weekName()}:</span>
                   <span className="stat-value">{stats.bookedSlots}</span>
                 </div>
               </div>
+              {stats.semesters.length > 0 && (
+                <table className="reports-table">
+                  <thead>
+                    <tr>
+                      <th>Semester</th>
+                      <th>Projects</th>
+                      <th>Meetings {weekName()}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stats.semesters.map((s) => (
+                      <tr key={s.semester}>
+                        <td>{s.semester}</td>
+                        <td>{s.projects} / {stats.maxProjects}</td>
+                        <td>{s.meetings} / {stats.totalSlots}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
 
             <div className="info-card">
@@ -344,7 +350,7 @@ export default function MentorDashboard() {
                   <tbody>
                     {upcoming.map((m) => (
                       <tr key={m.id}>
-                        <td>{m.student_name}<br /><small>{m.student_email}</small></td>
+                        <td>{m.group_names || m.student_name}<br /><small>{m.student_email}</small></td>
                         <td>{formatDate(m.meeting_date)}</td>
                         <td>{formatTime(m.meeting_time)}</td>
                         <td>{m.location || "-"}</td>
@@ -413,20 +419,13 @@ export default function MentorDashboard() {
                           <button onClick={() => handleOpenReport(report)} className="review-btn">
                             View
                           </button>{" "}
-                          {!report.mentor_signed_at && (
-                            <>
-                              {!report.hod_signed_at && (
-                                <button
-                                  onClick={() => setReview({ id: report.id, feedback: report.feedback || "" })}
-                                  className="review-btn"
-                                >
-                                  {report.status === "reviewed" ? "Edit Review" : "Review"}
-                                </button>
-                              )}{" "}
-                              {waitsForMentor(report) && (
-                                <button onClick={() => handleSignReport(report)} className="review-btn">Sign</button>
-                              )}
-                            </>
+                          {!report.hod_signed_at && (
+                            <button
+                              onClick={() => setReview({ id: report.id, feedback: report.feedback || "" })}
+                              className="review-btn"
+                            >
+                              {report.status === "reviewed" ? "Edit Review" : "Review"}
+                            </button>
                           )}
                         </td>
                       </tr>
@@ -470,24 +469,20 @@ export default function MentorDashboard() {
             <div className="info-card">
               <h3>Add Free Time</h3>
               <p>
-                Enter when you are free, between 9:00 AM and 6:00 PM. It is divided into short
-                meetings automatically, and repeats every week.
+                Choose a date {weekName()} ({formatDate(week.first)} to {formatDate(week.last)}) and when you are
+                free, between 9:00 AM and 6:00 PM. It is divided into short meetings automatically.
+                Free time does not repeat, so add it again every week.
               </p>
               <form onSubmit={handleAddSlot} className="add-slot">
-                <select
-                  value={availabilityForm.day}
-                  onChange={(e) => setAvailabilityForm({ ...availabilityForm, day: e.target.value })}
+                <input
+                  type="date"
+                  aria-label="Date"
+                  min={week.first}
+                  max={week.last}
+                  value={availabilityForm.slot_date}
+                  onChange={(e) => setAvailabilityForm({ ...availabilityForm, slot_date: e.target.value })}
                   required
-                >
-                  <option value="">Select Day</option>
-                  <option value="Monday">Monday</option>
-                  <option value="Tuesday">Tuesday</option>
-                  <option value="Wednesday">Wednesday</option>
-                  <option value="Thursday">Thursday</option>
-                  <option value="Friday">Friday</option>
-                  <option value="Saturday">Saturday</option>
-                  <option value="Sunday">Sunday</option>
-                </select>
+                />
                 <input
                   type="time"
                   min="09:00"
@@ -517,7 +512,7 @@ export default function MentorDashboard() {
                   <option value="20">20 min each</option>
                   <option value="15">15 min each</option>
                 </select>
-                <button type="submit" disabled={slots.length >= stats.totalSlots}>Add Slots</button>
+                <button type="submit">Add Slots</button>
               </form>
               {newSlots.length > 0 && (
                 <p>
@@ -527,14 +522,17 @@ export default function MentorDashboard() {
             </div>
 
             <div className="info-card">
-              <h3>My Time Slots ({slots.length} / {stats.totalSlots})</h3>
+              <h3>My Time Slots ({slots.length})</h3>
+              <p>
+                Add as many free slots as you like. Each semester can book at most {stats.totalSlots} of them per week.
+              </p>
               {slots.length === 0 ? (
-                <p className="empty">You have not added any time slots yet</p>
+                <p className="empty">You have not added any time slots {weekName()} yet</p>
               ) : (
                 <table className="reports-table">
                   <thead>
                     <tr>
-                      <th>Day</th>
+                      <th>Date</th>
                       <th>Time</th>
                       <th>Location</th>
                       <th>Status</th>
@@ -545,12 +543,12 @@ export default function MentorDashboard() {
                   <tbody>
                     {slots.map((slot) => (
                       <tr key={slot.id}>
-                        <td>{slot.day}</td>
+                        <td>{formatDate(slot.slot_date)}</td>
                         <td>{formatTime(slot.start_time)} - {formatTime(slot.end_time)}</td>
                         <td>{slot.location || "-"}</td>
                         <td><span className={`slot-${slot.status}`}>{slot.status}</span></td>
                         <td>
-                          {slot.meeting_id ? <>{slot.student_name}<br /><small>{formatDate(slot.meeting_date)}</small></> : "-"}
+                          {slot.meeting_id ? slot.group_names || slot.student_name : "-"}
                         </td>
                         <td>
                           {slot.status === "free" && (
@@ -576,7 +574,10 @@ export default function MentorDashboard() {
             <div className="stats-card">
               <h3>Current Statistics</h3>
               <p><strong>Students Assigned:</strong> {stats.studentsCount}</p>
-              <p><strong>Projects:</strong> {stats.activeProjects} out of {stats.maxProjects}</p>
+              <p>
+                <strong>Projects:</strong>{" "}
+                {stats.semesters.map((s) => `Semester ${s.semester}: ${s.projects} / ${stats.maxProjects}`).join(", ") || stats.activeProjects}
+              </p>
             </div>
 
             {projects.length === 0 ? (

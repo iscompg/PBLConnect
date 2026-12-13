@@ -1,5 +1,6 @@
 import { HttpError } from "./helpers.js";
 import { leaveGroups } from "./groups.js";
+import { SAME_SLOT } from "./slots.js";
 import { ARCHIVED, PBL_SEMESTERS, closeProjects, toSemester } from "./semester.js";
 
 // Students and mentors each have a row in `users` (for logging in) and one in
@@ -93,7 +94,7 @@ export const updatePerson = async (tx, kind, sno, person) => {
     // Archiving one student gives their mentor room, unless a group goes on without them
     if (person.semester === ARCHIVED && old.semester !== ARCHIVED) {
       await leaveGroups(tx, old.user_id);
-      await closeProjects(tx, old.user_id);
+      await closeProjects(tx, [old.user_id]);
     }
   }
 };
@@ -132,9 +133,7 @@ export const deletePerson = async (tx, kind, sno) => {
       }
       // Open the slots this student had booked
       await tx(
-        `UPDATE availability a JOIN meetings mt ON mt.mentor_id = a.mentor_id AND mt.meeting_time = a.start_time
-           AND DAYNAME(mt.meeting_date) = a.day AND mt.status = 'scheduled'
-         SET a.status = 'free' WHERE mt.student_id = ?`,
+        `UPDATE availability a JOIN meetings mt ON ${SAME_SLOT} SET a.status = 'free' WHERE mt.student_id = ?`,
         [user_id]
       );
     }

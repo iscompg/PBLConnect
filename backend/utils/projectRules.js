@@ -1,6 +1,7 @@
 import { HttpError } from "./helpers.js";
 import { groupIds, openProjectOf } from "./groups.js";
 import { MAX_PROJECTS } from "./limits.js";
+import { semesterOf } from "./semester.js";
 
 // A student has one project per semester, their own or a classmate's. A rejected one can be replaced, and
 // starting a new semester closes the old ones (see semester.js).
@@ -13,8 +14,19 @@ export const requireNoCurrentProject = async (tx, studentId) => {
   }
 };
 
+// How many active projects a mentor has from the semester of this student
+export const mentorProjects = async (run, mentorId, studentId) => {
+  const [{ total }] = await run(
+    `SELECT COUNT(*) AS total FROM projects p
+     WHERE p.mentor_id = ? AND p.status = 'active' AND ${semesterOf("p.student_id")} <=> ${semesterOf("?")}`,
+    [mentorId, studentId]
+  );
+  return total;
+};
+
 // Call inside a transaction after changing a project. If the project is active:
-// a student has one mentor, and a mentor has at most MAX_PROJECTS projects.
+// a student has one mentor, and a mentor has at most MAX_PROJECTS projects
+// from the same semester.
 // Throwing rolls the change back.
 export const enforceActiveProjectRules = async (tx, projectId) => {
   const [project] = await tx("SELECT student_id, mentor_id, status FROM projects WHERE id = ? FOR UPDATE", [projectId]);
@@ -40,12 +52,8 @@ export const enforceActiveProjectRules = async (tx, projectId) => {
   );
   if (elsewhere) throw new HttpError(409, "A student in this group already has another project");
 
-  const [{ total }] = await tx(
-    "SELECT COUNT(*) AS total FROM projects WHERE mentor_id = ? AND status = 'active'",
-    [mentor_id]
-  );
-  if (total > MAX_PROJECTS) {
-    throw new HttpError(409, `A mentor can take at most ${MAX_PROJECTS} projects`);
+  if (await mentorProjects(tx, mentor_id, student_id) > MAX_PROJECTS) {
+    throw new HttpError(409, `A mentor can take at most ${MAX_PROJECTS} projects per semester`);
   }
 
   // The student now has their mentor, so close what is waiting with others

@@ -2,8 +2,9 @@ import express from "express";
 import { query, withTransaction } from "../db.js";
 import { authenticateToken, authorizeRole } from "../middleware/auth.js";
 import { asyncHandler, HttpError } from "../utils/helpers.js";
-import { MAX_PROJECTS, MAX_SLOTS } from "../utils/limits.js";
-import { releaseFinishedSlots } from "../utils/slots.js";
+import { MAX_MEETINGS, MAX_PROJECTS } from "../utils/limits.js";
+import { PBL_SEMESTERS, semesterOf } from "../utils/semester.js";
+import { THIS_WEEK } from "../utils/slots.js";
 
 const router = express.Router();
 
@@ -92,20 +93,29 @@ router.get("/stats", authenticateToken, authorizeRole(["mentor"]), asyncHandler(
      WHERE p.mentor_id = ? AND p.status = 'active'`,
     [mentorUserId]
   );
-  await releaseFinishedSlots();
   const [{ addedSlots, bookedSlots }] = await query(
-    "SELECT COUNT(*) AS addedSlots, COUNT(IF(status = 'booked', 1, NULL)) AS bookedSlots FROM availability WHERE mentor_id = ?",
-    [mentorUserId]
+    `SELECT (SELECT COUNT(*) FROM availability WHERE mentor_id = ? AND slot_date >= CURDATE()) AS addedSlots,
+       (SELECT COUNT(*) FROM meetings mt WHERE mt.mentor_id = ? AND ${THIS_WEEK}) AS bookedSlots`,
+    [mentorUserId, mentorUserId]
+  );
+  // The limits count for each student semester separately
+  const semesters = await query(
+    `SELECT s.semester,
+       (SELECT COUNT(*) FROM projects p WHERE p.mentor_id = ? AND p.status = 'active' AND ${semesterOf("p.student_id")} = s.semester) AS projects,
+       (SELECT COUNT(*) FROM meetings mt WHERE mt.mentor_id = ? AND ${THIS_WEEK} AND ${semesterOf("mt.student_id")} = s.semester) AS meetings
+     FROM (SELECT DISTINCT TRIM(semester) AS semester FROM aiml_students) s
+     WHERE s.semester IN (?) ORDER BY FIELD(s.semester, ?)`,
+    [mentorUserId, mentorUserId, PBL_SEMESTERS, PBL_SEMESTERS]
   );
 
   res.json({
     studentsCount,
     activeProjects,
-    maxProjects: MAX_PROJECTS,
+    maxProjects: MAX_PROJECTS, // per semester
     addedSlots,
-    bookedSlots,
-    remainingSlots: Math.max(0, MAX_SLOTS - addedSlots), // how many can still be added
-    totalSlots: MAX_SLOTS,
+    bookedSlots, // meetings this week
+    totalSlots: MAX_MEETINGS, // meetings per semester and week
+    semesters,
   });
 }));
 

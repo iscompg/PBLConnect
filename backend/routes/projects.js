@@ -8,7 +8,8 @@ import {
 import { MAX_PROJECTS } from '../utils/limits.js';
 import { joinStudent, joinMentor, STUDENT_DETAILS, MENTOR_DETAILS } from '../utils/people.js';
 import { GROUP_MEMBERS, groupIds, IN_GROUP } from '../utils/groups.js';
-import { requireNoCurrentProject, enforceActiveProjectRules } from '../utils/projectRules.js';
+import { semesterOf } from '../utils/semester.js';
+import { requireNoCurrentProject, enforceActiveProjectRules, mentorProjects } from '../utils/projectRules.js';
 
 const router = express.Router();
 
@@ -45,12 +46,8 @@ router.post('/', authenticateToken, authorizeRole(['student']), asyncHandler(asy
 
   const mentorUserId = await mentorUserIdFromSno(mentor_id);
 
-  const [{ total }] = await query(
-    "SELECT COUNT(*) AS total FROM projects WHERE mentor_id = ? AND status = 'active'",
-    [mentorUserId]
-  );
-  if (total >= MAX_PROJECTS) {
-    throw new HttpError(409, `This mentor already has ${MAX_PROJECTS} projects. Please choose another mentor.`);
+  if (await mentorProjects(query, mentorUserId, req.user.id) >= MAX_PROJECTS) {
+    throw new HttpError(409, `This mentor already has ${MAX_PROJECTS} projects from your semester. Please choose another mentor.`);
   }
 
   const result = await withTransaction(async (tx) => {
@@ -120,11 +117,12 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
 
     await enforceActiveProjectRules(tx, id);
 
-    // The new mentor also takes over the reports the old one has not signed
+    // The new mentor also gets this semester's reports. The name of the one who
+    // signed them stays.
     if (role === 'coordinator' && mentor_id !== undefined) {
       await tx(
         `UPDATE reports SET mentor_id = (SELECT mentor_id FROM projects WHERE id = ?)
-         WHERE student_id IN (?) AND mentor_id = ? AND mentor_signed_at IS NULL`,
+         WHERE student_id IN (?) AND mentor_id = ? AND semester = ${semesterOf("student_id")}`,
         [id, await groupIds(tx, { id, student_id: before.student_id }), before.mentor_id]
       );
     }
@@ -145,7 +143,8 @@ router.put('/:id', authenticateToken, asyncHandler(async (req, res) => {
   res.json({ message: "Project updated successfully" });
 }));
 
-// Delete project: students can withdraw one that is still pending
+// Delete project: students can withdraw one that is still pending, unless a
+// classmate has joined, because that would break up the group
 router.delete('/:id', authenticateToken, authorizeRole(['student', 'coordinator']), asyncHandler(async (req, res) => {
   const isStudent = req.user.role === 'student';
   await withTransaction(async (tx) => {
@@ -154,6 +153,9 @@ router.delete('/:id', authenticateToken, authorizeRole(['student', 'coordinator'
       isStudent ? [req.params.id, req.user.id] : [req.params.id]
     );
     if (!project) throw new HttpError(404, "Project not found or already answered");
+    if (isStudent && (await groupIds(tx, project)).length > 1) {
+      throw new HttpError(409, "Classmates have joined your group, so the project can't be withdrawn. Ask your mentor or the coordinator for help.");
+    }
     // Also remove the request that was sent to the mentor with it
     await tx(
       `DELETE FROM mentor_requests WHERE status = 'pending' AND student_id = ? AND mentor_id = ?

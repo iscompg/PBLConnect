@@ -74,21 +74,15 @@ router.post("/invitations/:projectId/accept", asyncHandler(async (req, res) => {
   res.json({ message: "You joined the group" });
 }));
 
-// Decline, leave, or remove someone from your own project. Students who are
-// named on a report of this semester stay in the group.
+// Decline an invitation, or take one back. Once a student has joined, they can
+// neither leave nor be removed.
 router.delete("/:projectId/members/:studentId", asyncHandler(async (req, res) => {
   const studentId = Number(req.params.studentId);
   await withTransaction(async (tx) => {
     const project = await lockOpenProject(tx, req.params.projectId);
     if (studentId !== req.user.id && project.student_id !== req.user.id) throw new HttpError(404, "Group not found");
     if ((await groupIds(tx, project)).includes(studentId)) {
-      const [report] = await tx(
-        `SELECT r.id FROM report_signatures g JOIN reports r ON r.id = g.report_id
-         JOIN users u ON u.id = g.student_id JOIN aiml_students s ON s.Email = u.email
-         WHERE g.student_id = ? AND r.semester = TRIM(s.semester) LIMIT 1`,
-        [studentId]
-      );
-      if (report) throw new HttpError(409, "The group can't change after a report was submitted. Ask the coordinator for help.");
+      throw new HttpError(409, "The project is already with a mentor, so nobody can leave the group or be removed");
     }
     const result = await tx("DELETE FROM project_members WHERE project_id = ? AND student_id = ?", [project.id, studentId]);
     if (result.affectedRows === 0) throw new HttpError(404, "This student is not in the group");

@@ -2,12 +2,12 @@ import React, { useEffect, useState } from "react";
 import api from "../utils/api";
 import { useNavigate } from "react-router-dom";
 import openReport from "../utils/openReport";
-import signReport from "../utils/signReport";
-import { reportLabel, waitsForStudent } from "../utils/reports";
+import { reportLabel } from "../utils/reports";
 import Signatures from "./signatures";
+import SlotPicker from "./slotPicker";
 import StudentGroup from "./studentGroup";
 import StudentUpload from "./studentUpload";
-import { formatDate, formatTime, upcomingMeetings } from "../utils/meetings";
+import { formatDate, formatTime, upcomingMeetings, weekName } from "../utils/meetings";
 import "./studentDashboard.css";
 
 export default function StudentDashboard() {
@@ -17,7 +17,6 @@ export default function StudentDashboard() {
   const [activeTab, setActiveTab] = useState("overview");
   const [student, setStudent] = useState(null);
   const [mentors, setMentors] = useState([]);
-  const [selectedMentor, setSelectedMentor] = useState("");
   const [availabilitySlots, setAvailabilitySlots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -28,12 +27,13 @@ export default function StudentDashboard() {
   const [meetings, setMeetings] = useState([]);
   const [reports, setReports] = useState([]);
   const upcoming = upcomingMeetings(meetings);
-  const bookableSlots = availabilitySlots.filter(slot => slot.can_book);
 
   // A student has one mentor: the one who accepted their project
   const acceptedProject = projects.find(p => p.status === "active" && p.mentor_sno);
   // This semester's project: sent to a mentor or already accepted
   const currentProject = acceptedProject || projects.find(p => p.status === "pending" && p.mentor_sno);
+  // Once a classmate has joined, the project can't be withdrawn
+  const hasGroup = (currentProject?.members || []).some(m => m.status === "accepted");
   const pastProjects = projects.filter(p => p !== currentProject && p.mentor_sno);
   const [projectUpdate, setProjectUpdate] = useState("");
   const myMentor = acceptedProject && mentors.find(m => m.sno === acceptedProject.mentor_sno);
@@ -77,10 +77,9 @@ export default function StudentDashboard() {
       ]);
       setProjects(p.data);
 
-      // Show the assigned mentor's free slots straight away
+      // Students only meet their own mentor
       const accepted = p.data.find(project => project.status === "active" && project.mentor_sno);
       if (accepted) {
-        setSelectedMentor(String(accepted.mentor_sno));
         fetchAvailabilitySlots(accepted.mentor_sno);
       }
       setStudent(s.data);
@@ -169,17 +168,6 @@ export default function StudentDashboard() {
     }
   };
 
-  const handleSignReport = async (report) => {
-    try {
-      const message = await signReport(report);
-      if (!message) return;
-      showSuccess(message);
-      loadReports();
-    } catch (err) {
-      showError(err.response?.data?.error || "Could not sign this report");
-    }
-  };
-
   const removeReport = async (report) => {
     if (!window.confirm(`Remove "${report.title}"? You can then upload it again.`)) return;
     try {
@@ -192,12 +180,12 @@ export default function StudentDashboard() {
   };
 
   const cancelMeeting = async (meetingId) => {
-    if (!window.confirm("Cancel this meeting?")) return;
+    if (!window.confirm("Cancel this meeting for your whole group?")) return;
     try {
       await api.put(`/meetings/${meetingId}`, { status: "cancelled" });
       setSuccess("Meeting cancelled");
       loadMeetings();
-      if (selectedMentor) fetchAvailabilitySlots(selectedMentor);
+      if (acceptedProject) fetchAvailabilitySlots(acceptedProject.mentor_sno);
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to cancel meeting");
@@ -226,22 +214,13 @@ export default function StudentDashboard() {
     }
   };
 
-  const handleMentorSelect = (mentorId) => {
-    setSelectedMentor(mentorId);
-    if (mentorId) {
-      fetchAvailabilitySlots(mentorId);
-    } else {
-      setAvailabilitySlots([]);
-    }
-  };
-
   const bookSlot = async (slotId) => {
     try {
       await api.put(`/availability/${slotId}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setSuccess("Slot booked successfully!");
-      fetchAvailabilitySlots(selectedMentor);
+      fetchAvailabilitySlots(acceptedProject.mentor_sno);
       loadMeetings();
       setTimeout(() => setSuccess(""), 3000);
     } catch (err) {
@@ -381,6 +360,7 @@ export default function StudentDashboard() {
                       <th>Date</th>
                       <th>Time</th>
                       <th>Location</th>
+                      <th>Booked by</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -391,6 +371,7 @@ export default function StudentDashboard() {
                         <td>{formatDate(m.meeting_date)}</td>
                         <td>{formatTime(m.meeting_time)}</td>
                         <td>{m.location || "-"}</td>
+                        <td>{m.student_id === Number(userId) ? "You" : m.student_name}</td>
                         <td><button onClick={() => cancelMeeting(m.id)} className="review-btn">Cancel</button></td>
                       </tr>
                     ))}
@@ -402,41 +383,13 @@ export default function StudentDashboard() {
             <div className="grid-2">
               <div className="info-card">
                 <h3>Book a Meeting Slot</h3>
-                <select
-                  value={selectedMentor}
-                  onChange={(e) => handleMentorSelect(e.target.value)}
-                  className="mentor-select"
-                >
-                  <option value="">Select a mentor</option>
-                  {mentors.map(m => (
-                    <option key={m.sno} value={m.sno}>{m.facultyname}</option>
-                  ))}
-                </select>
-
-                {availabilitySlots.length > bookableSlots.length && (
-                  <p>You can book one meeting per week, so other slots in a week you already booked are hidden.</p>
+                {acceptedProject ? (
+                  <p>With your mentor, <strong>{acceptedProject.mentor_name}</strong>. Your group gets one meeting per week, and everyone sees it under My Meetings. A mentor takes at most 7 meetings per week with each semester.</p>
+                ) : (
+                  <p>You can book a meeting once a mentor has accepted your project.</p>
                 )}
 
-                {bookableSlots.length > 0 ? (
-                  <div className="slots-list">
-                    <h4>Available Slots:</h4>
-                    {bookableSlots.map(slot => (
-                      <div key={slot.id} className="slot-card">
-                        <p><strong>Date:</strong> {formatDate(slot.next_date)}</p>
-                        <p><strong>Time:</strong> {formatTime(slot.start_time)} - {formatTime(slot.end_time)}</p>
-                        {slot.location && <p><strong>Location:</strong> {slot.location}</p>}
-                        <button
-                          onClick={() => bookSlot(slot.id)}
-                          className="book-btn"
-                        >
-                          Book This Slot
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : selectedMentor && availabilitySlots.length === 0 ? (
-                  <p className="empty">No available slots for this mentor</p>
-                ) : null}
+                {acceptedProject && <SlotPicker slots={availabilitySlots} onBook={bookSlot} />}
               </div>
 
               <div className="info-card">
@@ -482,10 +435,7 @@ export default function StudentDashboard() {
                         <td><Signatures report={r} /></td>
                         <td className="report-actions">
                           <button onClick={() => handleOpenReport(r)} className="review-btn">View</button>
-                          {waitsForStudent(r, userId) && !r.mentor_signed_at && (
-                            <button onClick={() => handleSignReport(r)} className="review-btn">Sign</button>
-                          )}
-                          {r.student_id === Number(userId) && r.status === "submitted" && !r.mentor_signed_at && !r.hod_signed_at && (
+                          {r.student_id === Number(userId) && r.status === "submitted" && !r.hod_signed_at && !r.is_archived && (
                             <button onClick={() => removeReport(r)} className="review-btn">Remove</button>
                           )}
                         </td>
@@ -501,6 +451,7 @@ export default function StudentDashboard() {
         {activeTab === "mentors" && (
           <div className="mentors-tab">
             <h2 className="section-title">Available Mentors</h2>
+            <p className="empty-note">Free slots and projects are counted for your own semester ({student?.semester}).</p>
             {mentors.length === 0 ? (
               <p className="empty">No mentors available at the moment.</p>
             ) : (
@@ -514,7 +465,7 @@ export default function StudentDashboard() {
                     <h4>{m.facultyname}</h4>
                     <p><strong>Specializations:</strong> {m.specialization || "N/A"}</p>
                     <p><strong>Email:</strong> {m.Email}</p>
-                    <p><strong>Free time slots:</strong> {m.free_slots}</p>
+                    <p><strong>Free slots {weekName()}:</strong> {m.free_slots}</p>
                     <p><strong>Projects:</strong> {m.active_projects} / {m.max_projects}</p>
                     <button className="request-btn" disabled={!canRequest(m)}>
                       {currentProject?.mentor_sno === m.sno
@@ -558,7 +509,7 @@ export default function StudentDashboard() {
                   <button type="submit" className="upload-btn" disabled={!projectUpdate.trim()}>Send to Mentor</button>
                 </form>
 
-                {currentProject.status === "pending" && currentProject.student_id === Number(userId) && (
+                {currentProject.status === "pending" && currentProject.student_id === Number(userId) && !hasGroup && (
                   <p>
                     Want to ask another mentor instead?{" "}
                     <button onClick={withdrawProject} className="review-btn">Withdraw Project</button>

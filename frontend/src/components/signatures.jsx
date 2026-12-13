@@ -4,19 +4,32 @@ import { needsHod } from "../utils/reports";
 const formatDate = (date) =>
   new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-// Who signed a report, and when
+const Line = ({ role, name, isSigned, note }) =>
+  isSigned ? (
+    <div style={{ color: "#14663d" }}>✓ {role}: <strong>{name}</strong>{note}</div>
+  ) : (
+    <div style={{ color: "#6b6259" }}>{role}: {name && `${name}, `}not signed yet</div>
+  );
+
+// Students and the mentor sign on paper before the upload, the HOD signs here
 export default function Signatures({ report }) {
-  const line = (key, role, name, date) =>
-    date ? (
-      <div key={key} style={{ color: "#14663d" }}>✓ {role}: <strong>{name}</strong>, {formatDate(date)}</div>
-    ) : (
-      <div key={key} style={{ color: "#6b6259" }}>{role}: {name && `${name}, `}not signed yet</div>
-    );
+  const students = report.student_signatures || [];
+  const names = (list) => list.map((s) => s.name).join(", ");
+  const signed = students.filter((s) => s.signed_at);
+  const missing = students.filter((s) => !s.signed_at);
   return (
     <div style={{ fontSize: "0.88rem" }}>
-      {(report.student_signatures || []).map((s) => line(s.name + s.student_id, "Student", s.name, s.signed_at))}
-      {line("mentor", "Mentor", report.mentor_signed_by, report.mentor_signed_at)}
-      {needsHod(report) && line("hod", "HOD", report.hod_signed_by, report.hod_signed_at)}
+      {signed.length > 0 && <Line role={signed.length > 1 ? "Students" : "Student"} name={names(signed)} isSigned />}
+      {missing.length > 0 && <Line role={missing.length > 1 ? "Students" : "Student"} name={names(missing)} />}
+      <Line role="Mentor" name={report.mentor_signed_by} isSigned={Boolean(report.mentor_signed_at)} />
+      {needsHod(report) && (
+        <Line
+          role="HOD"
+          name={report.hod_signed_by}
+          isSigned={Boolean(report.hod_signed_at)}
+          note={report.hod_signed_at && `, ${formatDate(report.hod_signed_at)}`}
+        />
+      )}
     </div>
   );
 }

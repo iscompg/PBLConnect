@@ -20,9 +20,8 @@ export default function StudentGroup({ project, userId, onChanged, onError }) {
     }
   };
 
-  const remove = async (member) => {
-    const question = member.student_id === userId ? "Leave this group?" : `Remove ${member.name} from the group?`;
-    if (!window.confirm(question)) return;
+  const cancelInvitation = async (member) => {
+    if (!window.confirm(`Cancel the invitation for ${member.name}?`)) return;
     try {
       const res = await api.delete(`/groups/${project.id}/members/${member.student_id}`);
       onChanged(res.data.message);
@@ -40,9 +39,9 @@ export default function StudentGroup({ project, userId, onChanged, onError }) {
           <li key={m.student_id}>
             {m.name}{m.student_id === userId && " (you)"}
             {m.status === "invited" && " - invited, has not answered yet"}{" "}
-            {(isOwner || m.student_id === userId) && (
-              <button type="button" className="review-btn" onClick={() => remove(m)}>
-                {m.student_id === userId ? "Leave" : "Remove"}
+            {isOwner && m.status === "invited" && (
+              <button type="button" className="review-btn" onClick={() => cancelInvitation(m)}>
+                Cancel Invitation
               </button>
             )}
           </li>
@@ -62,7 +61,7 @@ export default function StudentGroup({ project, userId, onChanged, onError }) {
         </form>
       )}
       <p className="report-rule">
-        Up to {MAX_GROUP} students from the same semester. Everyone in the group signs every report. After the first report, nobody can leave or be removed.
+        Up to {MAX_GROUP} students from the same semester. Everyone in the group signs every report on paper. Once someone has joined, they can't leave or be removed, so invite the right classmates.
       </p>
     </div>
   );

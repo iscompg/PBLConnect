@@ -10,11 +10,12 @@ export default function StudentUpload({ plan, onUploaded, onError }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [type, setType] = useState("");
+  const [isSigned, setIsSigned] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Start with the next report that can be handed in
   useEffect(() => {
-    if (plan) setType(plan.can_progress ? "progress" : "");
+    if (plan) setType(plan.can_progress ? "progress" : plan.can_final ? "final" : "");
   }, [plan]);
 
   if (!plan) return null;
@@ -37,6 +38,7 @@ export default function StudentUpload({ plan, onUploaded, onError }) {
       setFileKey((key) => key + 1);
       setTitle("");
       setDescription("");
+      setIsSigned(false);
       onUploaded();
     } catch (err) {
       onError(err.response?.data?.error || "Failed to upload report");
@@ -67,7 +69,9 @@ export default function StudentUpload({ plan, onUploaded, onError }) {
             </option>
           );
         })}
-        <option value="final" disabled={plan.final_done}>Final report{plan.final_done && " (submitted)"}</option>
+        <option value="final" disabled={!plan.can_final}>
+          Final report{plan.final_done ? " (submitted)" : !plan.can_final && ` (after all ${plan.total} progress reports)`}
+        </option>
       </select>
       {plan.next_week !== null && (
         <p className="report-rule">
@@ -89,11 +93,12 @@ export default function StudentUpload({ plan, onUploaded, onError }) {
         onChange={(e) => setDescription(e.target.value)}
         rows="3"
       />
-      <p className="report-rule">
-        Uploading also signs the report with your name.
-        {plan.group.length > 1 && " The others in your group sign it from their own account."}
-      </p>
-      <button type="submit" className="upload-btn" disabled={busy || !file || !type}>
+      <label className="report-rule">
+        <input type="checkbox" checked={isSigned} onChange={(e) => setIsSigned(e.target.checked)} required />{" "}
+        This file is the scanned report, already signed on paper by everyone in our group and by our mentor.
+        {type === "final" && " The HOD then signs it here."}
+      </label>
+      <button type="submit" className="upload-btn" disabled={busy || !file || !type || !isSigned}>
         {busy ? "Uploading..." : "Upload Report"}
       </button>
     </form>
